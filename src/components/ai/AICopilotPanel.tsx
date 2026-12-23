@@ -92,6 +92,8 @@ export function AICopilotPanel() {
 
   // 拖拽拉伸宽度状态
   const [isResizing, setIsResizing] = useState(false);
+  // 是否跟随底部：用户手动上滚后置 false，停止自动滚动；点击"滚动到最新"或发新消息后恢复
+  const stickToBottomRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -131,7 +133,14 @@ export function AICopilotPanel() {
     }
   }, [isCopilotOpen, initSessions]);
 
+  // 切换会话 / 打开面板时恢复跟随底部（声明在自动滚动 effect 之前，保证同一提交内先生效）
+  useEffect(() => {
+    stickToBottomRef.current = true;
+    setShowScrollBottom(false);
+  }, [currentSessionId, isCopilotOpen]);
+
   // 自动滚动到底部 (使用 requestAnimationFrame 防抖调度，避免强制同步布局 Layout Thrashing)
+  // 仅在用户处于"跟随底部"状态时执行；用户上滚后不再抢占滚动位置
   useEffect(() => {
     if (!isCopilotOpen) return;
     const container = messagesContainerRef.current;
@@ -139,9 +148,12 @@ export function AICopilotPanel() {
       messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
       return;
     }
+    if (!stickToBottomRef.current) {
+      setShowScrollBottom(true);
+      return;
+    }
 
-    let rafId: number;
-    rafId = requestAnimationFrame(() => {
+    const rafId = requestAnimationFrame(() => {
       container.scrollTop = container.scrollHeight;
       if (activeStreamingThoughtRef.current) {
         activeStreamingThoughtRef.current.scrollTop = activeStreamingThoughtRef.current.scrollHeight;
@@ -156,10 +168,13 @@ export function AICopilotPanel() {
     const container = messagesContainerRef.current;
     if (!container) return;
     const isFarFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight > 80;
+    stickToBottomRef.current = !isFarFromBottom;
     setShowScrollBottom(isFarFromBottom);
   }, []);
 
   const scrollToBottom = useCallback((smooth = true) => {
+    stickToBottomRef.current = true;
+    setShowScrollBottom(false);
     const container = messagesContainerRef.current;
     if (!container) return;
     if (smooth) {
@@ -168,6 +183,15 @@ export function AICopilotPanel() {
       container.scrollTop = container.scrollHeight;
     }
   }, []);
+
+  const handleSendMessage = useCallback(
+    (prompt: string, images?: string[]) => {
+      stickToBottomRef.current = true;
+      setShowScrollBottom(false);
+      sendMessage(prompt, images);
+    },
+    [sendMessage],
+  );
 
   // 打开面板时自动聚焦输入框
   useEffect(() => {
@@ -358,7 +382,7 @@ export function AICopilotPanel() {
         const Container = 'aside';
         const containerClasses = isFloating
           ? 'fixed bg-background border border-border rounded-xl z-50 flex flex-col shadow-2xl animate-in fade-in-50 zoom-in-95 duration-150 overflow-hidden'
-          : 'fixed right-0 top-14 bottom-0 bg-background border-l border-border z-30 flex flex-col shadow-2xl animate-in slide-in-from-right duration-200';
+          : 'shrink-0 border-l border-border bg-background flex flex-col overflow-hidden relative';
         const containerStyle = isFloating
           ? {
               left: `${floatingPosition.x}px`,
@@ -375,11 +399,6 @@ export function AICopilotPanel() {
             className={containerClasses}
             style={containerStyle}
             aria-label={isFloating ? 'AI Copilot Floating Panel' : 'AI Copilot Panel'}
-            onScroll={(e) => {
-              if (e.currentTarget.scrollTop !== 0) {
-                e.currentTarget.scrollTop = 0;
-              }
-            }}
           >
             {/* 停靠模式下：左侧可拖拽拉伸边条 */}
             {!isFloating && (
@@ -930,7 +949,7 @@ export function AICopilotPanel() {
           activeProvider={activeProvider}
           activeWorkspace={activeWorkspace}
           isGenerating={isGenerating}
-          onSendMessage={sendMessage}
+          onSendMessage={handleSendMessage}
           onStopGeneration={stopGeneration}
           onSelectWorkspaceFolder={selectWorkspaceFolder}
           onUnlinkWorkspace={() => setSessionWorkspace(null)}
