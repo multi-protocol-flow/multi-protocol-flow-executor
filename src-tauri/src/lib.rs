@@ -18,6 +18,7 @@ pub mod gui_ipc;
 mod plugin_protocol;
 mod tauri_adapters;
 mod tauri_commands;
+pub mod ai_commands;
 pub mod updater;
 
 // 导出 flow-engine 的所有公开项
@@ -32,15 +33,16 @@ pub use flow_engine::storage::{
 };
 
 // 导出 Tauri 命令供 main.rs 使用
+pub use ai_commands::{
+    ai_agent_resolve, ai_agent_set_trust, ai_agent_start, ai_agent_steer, ai_agent_stop,
+    ai_agent_tool_result, ai_compact, ai_fetch_models, ai_test_connection, AiRunRegistry,
+};
 pub use tauri_commands::{
-    ai_chat_stream,
     ai_execute_command,
-    ai_fetch_models,
     ai_inspect_api_spec,
     ai_read_code_slice,
     ai_scan_workspace,
     ai_search_code,
-    ai_test_connection,
     cancel_dataset_execution,
     // 执行会话管理
     cancel_flow,
@@ -529,6 +531,7 @@ pub fn run() {
             let node_registry_state = build_node_registry_state(app.handle(), host_locale);
             let stress_registry = Arc::clone(&node_registry_state.snapshot().registry);
             app.manage(node_registry_state);
+            app.manage(ai_commands::AiRunRegistry::default());
 
             // 注册调试会话管理器状态
             app.manage(Arc::new(Mutex::new(DebugSessionManager::default())));
@@ -718,9 +721,15 @@ pub fn run() {
             load_dataset_row_detail,
             delete_dataset_report,
             // AI Copilot 命令
+            ai_agent_start,
+            ai_agent_resolve,
+            ai_agent_tool_result,
+            ai_agent_steer,
+            ai_agent_stop,
+            ai_agent_set_trust,
+            ai_compact,
             ai_test_connection,
             ai_fetch_models,
-            ai_chat_stream,
             ai_scan_workspace,
             ai_search_code,
             ai_read_code_slice,
