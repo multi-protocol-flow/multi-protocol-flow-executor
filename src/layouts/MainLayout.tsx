@@ -2,7 +2,7 @@
  * MainLayout - 主布局组件
  * 整合所有面板：左侧流程列表/节点库、中间画布、右侧配置、底部历史
  */
-import { useState, useCallback, useRef, useEffect, memo, lazy, Suspense } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, memo, lazy, Suspense } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { SandboxBanner } from '@/components/common/SandboxBanner';
 
@@ -217,7 +217,7 @@ export function MainLayout() {
   const isDockedCopilotOpen = isCopilotOpen && !isCopilotFloating;
   const prevDockedCopilotOpenRef = useRef(false);
   const prevConfigPanelOpenRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prevAi = prevDockedCopilotOpenRef.current;
     const prevConfig = prevConfigPanelOpenRef.current;
     prevDockedCopilotOpenRef.current = isDockedCopilotOpen;
@@ -875,37 +875,41 @@ export function MainLayout() {
           </div>
         </main>
 
-        {/* ===== 右侧配置面板 ===== */}
-        <aside
-          ref={rightAsideRef}
-          className={cn(
-            'shrink-0 border-l border-border bg-background overflow-hidden relative',
-            rightDrag.isDragging ? '!transition-none' : 'transition-[width] duration-200 ease-out will-change-[width]',
-            isConfigPanelOpen ? 'min-w-0' : 'w-0 min-w-0'
-          )}
-          style={{ width: isConfigPanelOpen ? configPanelWidth : 0, contain: 'layout style' }}
-        >
-          {/* 可拖拽调整宽度的 handle - 放在面板内部左边缘 */}
-          {isConfigPanelOpen && (
-            <div
-              onMouseDown={rightDrag.handleMouseDown}
-              className={cn(
-                'absolute left-0 top-0 bottom-0 w-2 z-10',
-                'bg-transparent hover:bg-border active:bg-input',
-                'cursor-col-resize flex items-center justify-center',
-                'transition-colors duration-150',
-                rightDrag.isDragging && 'bg-input'
-              )}
-              title={getLL().common.drag_resize_width()}
-              data-testid="config-resize-handle"
-            >
-              <GripVertical className="w-2.5 h-6 text-muted-foreground" />
+        {/* ===== 右侧配置面板 =====
+            停靠态 AI 抽屉打开时直接不渲染该节点，避免两者同时占用 flex 空间造成
+            宽度过渡/位置闪移；两者共享同一宽度，切换时在右侧同一位置原地替换。 */}
+        {!isDockedCopilotOpen && (
+          <aside
+            ref={rightAsideRef}
+            className={cn(
+              'shrink-0 border-l border-border bg-background overflow-hidden relative',
+              rightDrag.isDragging ? '!transition-none' : 'transition-[width] duration-200 ease-out will-change-[width]',
+              isConfigPanelOpen ? 'min-w-0' : 'w-0 min-w-0'
+            )}
+            style={{ width: isConfigPanelOpen ? configPanelWidth : 0, contain: 'layout style' }}
+          >
+            {/* 可拖拽调整宽度的 handle - 放在面板内部左边缘 */}
+            {isConfigPanelOpen && (
+              <div
+                onMouseDown={rightDrag.handleMouseDown}
+                className={cn(
+                  'absolute left-0 top-0 bottom-0 w-2 z-10',
+                  'bg-transparent hover:bg-border active:bg-input',
+                  'cursor-col-resize flex items-center justify-center',
+                  'transition-colors duration-150',
+                  rightDrag.isDragging && 'bg-input'
+                )}
+                title={getLL().common.drag_resize_width()}
+                data-testid="config-resize-handle"
+              >
+                <GripVertical className="w-2.5 h-6 text-muted-foreground" />
+              </div>
+            )}
+            <div ref={rightInnerRef} className="h-full min-w-0 overflow-hidden pl-2" style={{ width: configPanelWidth }}>
+              <MemoizedNodeConfigPanel readOnly={isRightPanelReadOnly} />
             </div>
-          )}
-          <div ref={rightInnerRef} className="h-full min-w-0 overflow-hidden pl-2" style={{ width: configPanelWidth }}>
-            <MemoizedNodeConfigPanel readOnly={isRightPanelReadOnly} />
-          </div>
-        </aside>
+          </aside>
+        )}
 
         {/* ===== AI 助手右侧抽屉（参与 flex 布局，不遮挡画布） ===== */}
         <AICopilotPanel />
