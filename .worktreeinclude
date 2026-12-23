@@ -1,0 +1,6 @@
+# 本地环境变量（密钥，独立副本）
+.env
+.env.local
+
+# 本地 Cargo 配置（被 .gitignore 忽略）
+src-tauri/.cargo
