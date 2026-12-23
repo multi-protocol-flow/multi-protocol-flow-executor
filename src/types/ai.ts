@@ -111,27 +111,6 @@ export interface AISlashCommand {
   execute: (args?: string) => Promise<boolean | void> | boolean | void;
 }
 // ============================================================================
-// Tool 定义协议 (JSON Schema)
-// ============================================================================
-
-/**
- * 工具定义 (OpenAI Function Calling 规范)
- */
-export interface AIToolDefinition {
-  type: 'function';
-  function: {
-    name: string;
-    description: string;
-    parameters: {
-      type: 'object';
-      properties: Record<string, unknown>;
-      required?: string[];
-      [key: string]: unknown;
-    };
-  };
-}
-
-// ============================================================================
 // 高风险操作拦截确认卡片
 // ============================================================================
 
@@ -271,4 +250,87 @@ export interface AIState {
   error: string | null;
   /** 是否正在执行上下文压缩 */
   isCompacting: boolean;
+}
+
+// ============================================================================
+// Host-side Agent event protocol (mirrors flow-engine-ai wire.rs)
+// ============================================================================
+
+/** Run finish reason */
+export type AiRunFinishReason = 'completed' | 'iteration_limit' | 'stopped' | 'error';
+
+/** Verification snapshot tracked by the host loop */
+export interface AiVerification {
+  status: 'passed' | 'failed' | 'invalid' | 'not_run' | string;
+  errors: string[];
+}
+
+/** Approval / ask_user request payload */
+export interface AiApprovalRequest {
+  id: string;
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  createdAt: number;
+  isUserInput: boolean;
+}
+
+/** Events emitted by the host-side ReAct loop over the Tauri channel */
+export type AiAgentEvent =
+  | { type: 'assistantStarted'; messageId: string }
+  | { type: 'contentDelta'; messageId: string; delta: string }
+  | { type: 'thoughtDelta'; messageId: string; delta: string }
+  | { type: 'toolCallsUpdated'; messageId: string; toolCalls: AIToolCall[] }
+  | { type: 'assistantCompleted'; message: AIMessage }
+  | { type: 'assistantDiscarded'; messageId: string }
+  | { type: 'messageAppended'; message: AIMessage }
+  | { type: 'toolCallOutput'; messageId: string; toolCallId: string; output: string }
+  | { type: 'toolCallStarted'; toolCallId: string }
+  | { type: 'toolCallFinished'; toolCallId: string }
+  | {
+      type: 'executionRequest';
+      toolCallId: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    }
+  | {
+      type: 'approvalRequest';
+      id: string;
+      toolCallId: string;
+      toolName: string;
+      args: Record<string, unknown>;
+      createdAt: number;
+      isUserInput: boolean;
+    }
+  | {
+      type: 'pendingActionUpdated';
+      id: string;
+      status: AIPendingActionStatus;
+      userResponse?: string;
+    }
+  | { type: 'agentStatus'; status: AIAgentStatus }
+  | {
+      type: 'runFinished';
+      reason: AiRunFinishReason;
+      error?: string;
+      maxIterations?: number;
+      verification?: AiVerification;
+    };
+
+/** Parameters for starting a host-side agent run */
+export interface AgentStartParams {
+  runId: string;
+  provider: AIProviderConfig;
+  history: AIMessage[];
+  activeStateSummary: string;
+  steerPrefix: string;
+  customSystemPrompt?: string;
+  maxIterations: number;
+  alwaysTrustHighRisk: boolean;
+}
+
+/** Result of host-side history compaction */
+export interface CompactResult {
+  content: string;
+  estimatedTokens: number;
 }

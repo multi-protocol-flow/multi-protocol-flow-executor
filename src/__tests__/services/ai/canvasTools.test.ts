@@ -8,7 +8,6 @@ import {
   canvasToolHandlers,
 } from '@/services/ai/tools/canvasTools';
 import { executionToolHandlers } from '@/services/ai/tools/executionTools';
-import { buildSystemPrompt } from '@/services/ai/contextBuilder';
 import type { Flow, Node } from '@/types';
 import { isVariableExtractorConfig } from '@/types';
 
@@ -823,19 +822,5 @@ describe('canvasTools - batch_create_pipeline declarative topology & auto_run', 
     if (isVariableExtractorConfig(step2Ext!.data)) {
       expect(step2Ext!.data.source_node_id).toBe(step2Http?.uuid);
     }
-  });
-});
-
-describe('buildSystemPrompt', () => {
-  it('系统提示词包含精准的 DAG 路由规则，明确 target 为 in，source 为 true/out', () => {
-    const prompt = buildSystemPrompt();
-    expect(prompt).toContain("Target Port");
-    expect(prompt).toContain("'in'");
-    expect(prompt).toContain("'true'");
-    expect(prompt).toContain("'false'");
-    expect(prompt).toContain("'out'");
-    expect(prompt).toContain("NEVER use 'default' as a port name!");
-    expect(prompt).toContain("batch_create_pipeline");
-    expect(prompt).toContain("Node Configuration Schemas");
   });
 });

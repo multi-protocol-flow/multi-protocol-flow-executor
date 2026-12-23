@@ -28,7 +28,7 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useSettingsStore } from '@/stores/settings';
-import { testConnection, fetchModels } from '@/services/ai/openaiClient';
+import { testConnection, fetchModels } from '@/services/ai/hostAgent';
 import { useAIStore } from '@/stores/ai';
 import { getLL } from '@/i18n/i18n-lazy';
 import type { AIProviderConfig } from '@/types/ai';

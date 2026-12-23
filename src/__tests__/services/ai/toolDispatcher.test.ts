@@ -1,11 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  getAllAIToolDefinitions,
-  isHighRiskTool,
-  buildActionDescription,
-  dispatchToolCall,
-} from '@/services/ai/toolDispatcher';
-import { isSafeTerminalCommand } from '@/services/ai/tools/terminalTools';
+import { buildActionDescription, dispatchToolCall } from '@/services/ai/toolDispatcher';
 import { useFlowStore } from '@/stores/flow';
 import type { Flow } from '@/types/flow';
 
@@ -19,70 +13,6 @@ describe('toolDispatcher', () => {
       connections: [],
     };
     useFlowStore.getState().setFlow(initialFlow);
-  });
-
-  it('获取所有工具定义', () => {
-    const tools = getAllAIToolDefinitions();
-    expect(tools.length).toBeGreaterThan(10);
-    const names = tools.map((t) => t.function.name);
-    expect(names).toContain('add_node');
-    expect(names).toContain('update_node_config');
-    expect(names).toContain('connect_nodes');
-    expect(names).toContain('generate_or_update_script');
-    expect(names).toContain('auto_layout');
-    expect(names).toContain('delete_nodes');
-    expect(names).toContain('clear_canvas');
-    expect(names).toContain('get_node_detail');
-    expect(names).toContain('get_node_type_schema');
-    expect(names).toContain('get_flow_nodes_config');
-    expect(names).toContain('diagnose_flow_errors');
-    expect(names).toContain('run_terminal_command');
-  });
-
-  it('正确识别高风险操作', () => {
-    expect(isHighRiskTool('clear_canvas')).toBe(true);
-    expect(isHighRiskTool('delete_nodes')).toBe(true);
-    expect(isHighRiskTool('install_marketplace_plugin')).toBe(true);
-    expect(isHighRiskTool('add_node')).toBe(false);
-    expect(isHighRiskTool('auto_layout')).toBe(false);
-
-    // 终端命令动态判定：只读/白名单命令放行 (false)，修改/危险命令拦截 (true)
-    expect(isHighRiskTool('run_terminal_command', { command: 'git status' })).toBe(false);
-    expect(isHighRiskTool('run_terminal_command', { command: 'node -v' })).toBe(false);
-    expect(isHighRiskTool('run_terminal_command', { command: 'npm list' })).toBe(false);
-    expect(isHighRiskTool('run_terminal_command', { command: 'ls -la' })).toBe(false);
-    expect(isHighRiskTool('run_terminal_command', { command: 'rm -rf ./dist' })).toBe(true);
-    expect(isHighRiskTool('run_terminal_command', { command: 'npm install axios' })).toBe(true);
-    expect(isHighRiskTool('run_terminal_command', { command: 'git push origin main' })).toBe(true);
-  });
-
-  it('白名单规则准确判定安全命令与高危命令', () => {
-    // 白名单放行
-    expect(isSafeTerminalCommand('git status')).toBe(true);
-    expect(isSafeTerminalCommand('git log -n 5')).toBe(true);
-    expect(isSafeTerminalCommand('git log -n 5 | head -n 3')).toBe(true);
-    expect(isSafeTerminalCommand('ps aux | grep node')).toBe(true);
-    expect(isSafeTerminalCommand('cargo --version')).toBe(true);
-    expect(isSafeTerminalCommand('cargo tree')).toBe(true);
-    expect(isSafeTerminalCommand('cargo check')).toBe(true);
-    expect(isSafeTerminalCommand('cargo test')).toBe(true);
-    expect(isSafeTerminalCommand('npm test')).toBe(true);
-    expect(isSafeTerminalCommand('npm run lint')).toBe(true);
-    expect(isSafeTerminalCommand('Get-Location')).toBe(true);
-    expect(isSafeTerminalCommand('pwd')).toBe(true);
-    expect(isSafeTerminalCommand('type package.json')).toBe(true);
-    expect(isSafeTerminalCommand('curl -I http://localhost:8080')).toBe(true);
-
-    // 复合重定向/高危写操作/删除拦截
-    expect(isSafeTerminalCommand('echo dangerous > file.txt')).toBe(false);
-    expect(isSafeTerminalCommand('npm install')).toBe(false);
-    expect(isSafeTerminalCommand('npm i axios')).toBe(false);
-    expect(isSafeTerminalCommand('git commit -m "feat"')).toBe(false);
-    expect(isSafeTerminalCommand('git push origin main')).toBe(false);
-    expect(isSafeTerminalCommand('git branch -D temp')).toBe(false);
-    expect(isSafeTerminalCommand('Remove-Item -Recurse ./node_modules')).toBe(false);
-    expect(isSafeTerminalCommand('curl -X POST http://localhost:8080 -d "data"')).toBe(false);
-    expect(isSafeTerminalCommand('')).toBe(false);
   });
 
   it('构造高风险操作的展示描述', () => {
@@ -143,5 +73,11 @@ describe('toolDispatcher', () => {
     };
     expect(diagRes.success).toBe(true);
     expect(diagRes.instruction_for_assistant).toContain('propose the suggested repair directions');
+  });
+
+  it('未知工具抛出错误', async () => {
+    await expect(dispatchToolCall('no_such_tool', {})).rejects.toThrow(
+      'Unknown AI tool: "no_such_tool"',
+    );
   });
 });

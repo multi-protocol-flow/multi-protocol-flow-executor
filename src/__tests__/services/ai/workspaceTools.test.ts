@@ -2,10 +2,7 @@
  * workspaceTools 单元测试
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  workspaceToolDefinitions,
-  workspaceToolHandlers,
-} from '@/services/ai/tools/workspaceTools';
+import { workspaceToolHandlers } from '@/services/ai/tools/workspaceTools';
 import { useAIStore } from '@/stores/ai';
 
 // Mock @tauri-apps/api/core
@@ -18,17 +15,6 @@ describe('workspaceTools', () => {
   beforeEach(() => {
     mockInvoke.mockReset();
     useAIStore.getState().reset();
-  });
-
-  it('导出了 4 个符合标准的工具定义', () => {
-    expect(workspaceToolDefinitions).toHaveLength(4);
-    const names = workspaceToolDefinitions.map((d) => d.function.name);
-    expect(names).toEqual([
-      'scan_project_structure',
-      'search_project_code',
-      'read_source_code',
-      'inspect_api_spec',
-    ]);
   });
 
   it('scan_project_structure 调用 ai_scan_workspace 并回填工作区技术栈', async () => {

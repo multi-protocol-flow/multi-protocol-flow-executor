@@ -5,35 +5,6 @@
 import { useFlowStore } from '@/stores/flow';
 import { useUIStore } from '@/stores/ui';
 import type { Node, ScriptNodeConfig } from '@/types';
-import type { AIToolDefinition } from '@/types/ai';
-
-export const scriptToolDefinitions: AIToolDefinition[] = [
-  {
-    type: 'function',
-    function: {
-      name: 'generate_or_update_script',
-      description: 'Generate or update JavaScript code for a Script node and focus/open its editor in the configuration panel.',
-      parameters: {
-        type: 'object',
-        properties: {
-          node_uuid: {
-            type: 'string',
-            description: 'The UUID of the script node to update. If omitted, uses the currently selected script node, or creates a new one.',
-          },
-          script: {
-            type: 'string',
-            description: 'The JavaScript code snippet to inject into the script node sandbox.',
-          },
-          node_name: {
-            type: 'string',
-            description: 'Display name if creating a new script node.',
-          },
-        },
-        required: ['script'],
-      },
-    },
-  },
-];
 
 export const scriptToolHandlers = {
   async generate_or_update_script(args: {

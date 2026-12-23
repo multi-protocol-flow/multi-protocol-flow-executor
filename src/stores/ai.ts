@@ -8,31 +8,24 @@ import type {
   AIMessage,
   AISession,
   AIWorkspaceContext,
+  AiAgentEvent,
 } from '@/types/ai';
 import { getLL } from '@/i18n/i18n-lazy';
 import { toast } from 'sonner';
 import { useSettingsStore } from './settings';
 import { aiSessionStorage } from '@/services/storage/aiSessionStorage';
-import { streamChatCompletion } from '@/services/ai/openaiClient';
-import {
-  buildSystemPrompt,
-  buildActiveStateSummary,
-  buildCompactionSystemPrompt,
-  buildCompactionUserPrompt,
-  estimateTokens,
-} from '@/services/ai/contextBuilder';
+import { buildActiveStateSummary } from '@/services/ai/contextBuilder';
 import { executeSlashCommand } from '@/services/ai/slashCommands';
+import { buildActionDescription, dispatchToolCall } from '@/services/ai/toolDispatcher';
 import {
-  getAllAIToolDefinitions,
-  isHighRiskTool,
-  createPendingAction,
-  dispatchToolCall,
-} from '@/services/ai/toolDispatcher';
-import {
-  startAgentLoop,
-  type AgentLoopHandle,
-  type PendingResolution,
-} from '@/services/ai/agentLoop';
+  startAgent,
+  resolveAction,
+  sendToolResult,
+  steerAgent,
+  stopAgent,
+  setAgentTrust,
+  compactHistory as compactHistoryHost,
+} from '@/services/ai/hostAgent';
 
 const PANEL_WIDTH_KEY = 'mpe-ai-panel-width';
 const DEFAULT_PANEL_WIDTH = 380;
@@ -93,10 +86,7 @@ function getStoredAlwaysTrustHighRisk(): boolean {
 }
 
 
-let activeLoop: AgentLoopHandle | null = null;
-
-// 用于挂起等待用户确认高风险操作或提供交互输入的 Promise 回调映射
-const pendingResolvers = new Map<string, (res: PendingResolution) => void>();
+let activeRun: { runId: string; sessionId: string } | null = null;
 
 export interface AIActions {
   /** 设置 Copilot 侧边栏开启状态 */
@@ -151,6 +141,8 @@ export interface AIActions {
   resolvePendingAction: (actionId: string, approved: boolean, trustAll?: boolean, userResponse?: string) => Promise<void>;
   /** 重试上一条发送失败的消息 (清理错误状态并重新触发 ReAct 循环) */
   retryLastMessage: () => Promise<void>;
+  /** 处理宿主循环事件（内部 reducer） */
+  handleAgentEvent: (runId: string, ev: AiAgentEvent) => void;
   /** 重置（测试隔离） */
   reset: () => void;
 }
@@ -175,7 +167,40 @@ const initialState: AIState = {
   error: null,
   isCompacting: false,
 };
-export const useAIStore = create<AIStore>((set, get) => ({
+export const useAIStore = create<AIStore>((set, get) => {
+  const persistCurrentSession = async () => {
+    const sessId = get().currentSessionId;
+    if (!sessId) return;
+    const currentMeta = get().sessions.find((s) => s.id === sessId);
+    const sessionObj: AISession = {
+      id: sessId,
+      title: currentMeta ? currentMeta.title : getLL().ai.copilot.new_session_title(),
+      createdAt: currentMeta ? currentMeta.createdAt : Date.now(),
+      updatedAt: Date.now(),
+      workspace: get().activeWorkspace ?? undefined,
+      messages: get().messages.filter((m) => {
+        if (m.role === 'assistant') {
+          const hasContent = Boolean(m.content && m.content.trim().length > 0);
+          const hasThought = Boolean(m.thought && m.thought.trim().length > 0);
+          const hasToolCalls = Boolean(m.tool_calls && m.tool_calls.length > 0);
+          return hasContent || hasThought || hasToolCalls;
+        }
+        return true;
+      }),
+    };
+    await aiSessionStorage.saveSession(sessionObj);
+    const updatedList = await aiSessionStorage.listSessions();
+    set({ sessions: updatedList });
+  };
+
+  const abortActiveRunForTransition = () => {
+    if (!activeRun) return;
+    const runId = activeRun.runId;
+    activeRun = null;
+    void stopAgent(runId).catch(() => {});
+  };
+
+  return {
   ...initialState,
 
   setCopilotOpen: (open: boolean) => {
@@ -248,22 +273,16 @@ export const useAIStore = create<AIStore>((set, get) => ({
     }
     set({ alwaysTrustHighRisk: trust });
     if (trust) {
-      const state = get();
-      for (const [id, resolver] of pendingResolvers.entries()) {
-        const action = state.pendingActions.find((a) => a.id === id);
-        if (action?.isUserInput || action?.toolName === 'ask_user') {
-          continue; // 人机交互输入不可被完全信任模式静默跳过
-        }
-        resolver({ approved: true });
-        pendingResolvers.delete(id);
-      }
       set((s) => ({
         pendingActions: s.pendingActions.map((act) =>
           act.status === 'pending' && !act.isUserInput && act.toolName !== 'ask_user'
-            ? { ...act, status: 'approved' }
+            ? { ...act, status: 'approved' as const }
             : act,
         ),
       }));
+    }
+    if (activeRun) {
+      void setAgentTrust(activeRun.runId, trust).catch(() => {});
     }
   },
 
@@ -353,7 +372,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   createNewSession: async (title?: string, initialWorkspace?: AIWorkspaceContext) => {
-    get().stopGeneration();
+    abortActiveRunForTransition();
 
     // 如果当前会话有消息，在创建新会话前保存当前会话进度
     const currentId = get().currentSessionId;
@@ -397,7 +416,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
   switchSession: async (sessionId: string) => {
     if (get().currentSessionId === sessionId) return;
-    get().stopGeneration();
+    abortActiveRunForTransition();
 
     // 1. 如果当前会话有消息，在切换离开前先行持久化当前会话
     const currentId = get().currentSessionId;
@@ -458,6 +477,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
     const remaining = await aiSessionStorage.listSessions();
 
     if (get().currentSessionId === sessionId) {
+      abortActiveRunForTransition();
       if (remaining.length > 0) {
         const nextSession = await aiSessionStorage.loadSession(remaining[0].id);
         set({
@@ -474,7 +494,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   clearMessages: () => {
-    get().stopGeneration();
+    abortActiveRunForTransition();
     const currentId = get().currentSessionId;
     set({ messages: [], error: null, pendingActions: [], agentStatus: 'idle', activeExecutingToolCallId: null });
 
@@ -529,33 +549,14 @@ export const useAIStore = create<AIStore>((set, get) => ({
     const toastId = toast.loading(getLL().ai.copilot.compact_running());
 
     try {
-      const systemPrompt: AIMessage = {
-        id: `sys_compact_${Date.now()}`,
-        role: 'system',
-        content: buildCompactionSystemPrompt(),
-        timestamp: Date.now(),
-      };
-
-      const userPrompt: AIMessage = {
-        id: `user_compact_${Date.now()}`,
-        role: 'user',
-        content: buildCompactionUserPrompt(unarchivedMessages),
-        timestamp: Date.now(),
-      };
-
-      const result = await streamChatCompletion(
-        activeProvider,
-        [systemPrompt, userPrompt],
-        undefined,
-        undefined,
-      );
+      const result = await compactHistoryHost(activeProvider, unarchivedMessages);
 
       const summaryContent = result.content?.trim();
       if (!summaryContent) {
         throw new Error(getLL().ai.copilot.compact_empty_error());
       }
 
-      const originalTokenEst = estimateTokens(unarchivedMessages);
+      const originalTokenEst = result.estimatedTokens;
 
       const summaryMessage: AIMessage = {
         id: `msg_${Date.now()}_summary`,
@@ -638,11 +639,26 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   stopGeneration: () => {
-    activeLoop?.stop();
-    for (const resolver of pendingResolvers.values()) {
-      resolver({ approved: false });
+    if (activeRun) {
+      const runId = activeRun.runId;
+      void stopAgent(runId).catch(() => {
+        if (activeRun?.runId === runId) {
+          activeRun = null;
+          set((s) => ({
+            agentStatus: 'idle',
+            activeStreamingMessageId: null,
+            activeExecutingToolCallId: null,
+            pendingActions: s.pendingActions.map((act) =>
+              act.status === 'pending' ? { ...act, status: 'rejected' as const } : act,
+            ),
+            messages: s.messages.map((m) =>
+              m.status === 'streaming' ? { ...m, status: 'done' as const } : m,
+            ),
+          }));
+        }
+      });
+      return;
     }
-    pendingResolvers.clear();
 
     set((s) => {
       let updatedMessages = s.messages.filter(
@@ -703,12 +719,24 @@ export const useAIStore = create<AIStore>((set, get) => ({
     const trimmedPrompt = prompt.trim();
     if (!trimmedPrompt && (!images || images.length === 0)) return;
 
-    // 挂起确认的高风险操作标记为被纠偏取消
-    for (const resolver of pendingResolvers.values()) {
-      resolver({ approved: false });
+    let hostSteerFailed = false;
+    if (activeRun) {
+      try {
+        await steerAgent(
+          activeRun.runId,
+          trimmedPrompt,
+          images,
+          buildActiveStateSummary(),
+        );
+        return;
+      } catch (err: unknown) {
+        activeRun = null;
+        hostSteerFailed = true;
+        toast.error(err instanceof Error ? err.message : String(err));
+      }
     }
-    pendingResolvers.clear();
 
+    // 无活动 run 时的本地兜底（测试 / 边界状态）
     const userMessage: AIMessage = {
       id: `msg_${Date.now()}_user_steer`,
       role: 'user',
@@ -720,37 +748,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
     set((s) => ({
       messages: [...s.messages, userMessage],
       pendingActions: s.pendingActions.map((act) =>
-        act.status === 'pending' ? { ...act, status: 'rejected' } : act,
+        act.status === 'pending' ? { ...act, status: 'rejected' as const } : act,
       ),
-      agentStatus: 'thinking',
+      agentStatus: hostSteerFailed ? 'idle' : 'thinking',
     }));
-
-    const sessId = get().currentSessionId;
-    if (sessId) {
-      const currentMeta = get().sessions.find((s) => s.id === sessId);
-      const sessionObj: AISession = {
-        id: sessId,
-        title: currentMeta ? currentMeta.title : getLL().ai.copilot.new_session_title(),
-        createdAt: currentMeta ? currentMeta.createdAt : Date.now(),
-        updatedAt: Date.now(),
-        workspace: get().activeWorkspace ?? undefined,
-        messages: get().messages.filter((m) => {
-          if (m.role === 'assistant') {
-            const hasContent = Boolean(m.content && m.content.trim().length > 0);
-            const hasThought = Boolean(m.thought && m.thought.trim().length > 0);
-            const hasToolCalls = Boolean(m.tool_calls && m.tool_calls.length > 0);
-            return hasContent || hasThought || hasToolCalls;
-          }
-          return true;
-        }),
-      };
-      await aiSessionStorage.saveSession(sessionObj);
-      const updatedList = await aiSessionStorage.listSessions();
-      set({ sessions: updatedList });
-    }
-
-    // 中断当前正在思考或流式输出的单轮，让 ReAct 循环带着新纠偏指令进入下一轮
-    activeLoop?.abortIteration();
   },
 
   resolvePendingAction: async (actionId: string, approved: boolean, trustAll = false, userResponse?: string) => {
@@ -763,29 +764,14 @@ export const useAIStore = create<AIStore>((set, get) => ({
       set({ alwaysTrustHighRisk: true });
     }
 
-    const resolver = pendingResolvers.get(actionId);
-    if (resolver) {
-      resolver({ approved, userResponse });
-      pendingResolvers.delete(actionId);
-    }
-
     if (trustAll && approved) {
-      const state = get();
-      for (const [id, otherResolver] of pendingResolvers.entries()) {
-        const action = state.pendingActions.find((a) => a.id === id);
-        if (action?.isUserInput || action?.toolName === 'ask_user') {
-          continue; // 跳过交互输入请求
-        }
-        otherResolver({ approved: true });
-        pendingResolvers.delete(id);
-      }
       set((s) => ({
         pendingActions: s.pendingActions.map((act) => {
           if (act.id === actionId) {
-            return { ...act, status: 'approved', userResponse };
+            return { ...act, status: 'approved' as const, userResponse };
           }
           if (act.status === 'pending' && !act.isUserInput && act.toolName !== 'ask_user') {
-            return { ...act, status: 'approved' };
+            return { ...act, status: 'approved' as const };
           }
           return act;
         }),
@@ -794,10 +780,241 @@ export const useAIStore = create<AIStore>((set, get) => ({
       set((state) => ({
         pendingActions: state.pendingActions.map((act) =>
           act.id === actionId
-            ? { ...act, status: approved ? 'approved' : 'rejected', userResponse }
+            ? { ...act, status: approved ? ('approved' as const) : ('rejected' as const), userResponse }
             : act,
         ),
       }));
+    }
+
+    if (activeRun) {
+      try {
+        await resolveAction(activeRun.runId, actionId, approved, trustAll, userResponse);
+      } catch {
+        // 忽略未知 run（停止后的迟到点击）
+      }
+    }
+  },
+
+  handleAgentEvent: (runId: string, ev: AiAgentEvent) => {
+    if (
+      !activeRun ||
+      activeRun.runId !== runId ||
+      activeRun.sessionId !== get().currentSessionId
+    ) {
+      return;
+    }
+    switch (ev.type) {
+      case 'assistantStarted':
+        set((s) => ({
+          messages: [
+            ...s.messages,
+            {
+              id: ev.messageId,
+              role: 'assistant',
+              content: '',
+              status: 'streaming',
+              timestamp: Date.now(),
+            },
+          ],
+          activeStreamingMessageId: ev.messageId,
+        }));
+        break;
+      case 'contentDelta':
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === ev.messageId ? { ...m, content: (m.content || '') + ev.delta } : m,
+          ),
+        }));
+        break;
+      case 'thoughtDelta':
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === ev.messageId ? { ...m, thought: (m.thought || '') + ev.delta } : m,
+          ),
+        }));
+        break;
+      case 'toolCallsUpdated':
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === ev.messageId ? { ...m, tool_calls: ev.toolCalls } : m,
+          ),
+        }));
+        break;
+      case 'assistantCompleted':
+        set((s) => ({
+          messages: s.messages.some((m) => m.id === ev.message.id)
+            ? s.messages.map((m) => (m.id === ev.message.id ? ev.message : m))
+            : [...s.messages, ev.message],
+          activeStreamingMessageId: null,
+        }));
+        void persistCurrentSession();
+        break;
+      case 'assistantDiscarded':
+        set((s) => ({
+          messages: s.messages.filter((m) => m.id !== ev.messageId),
+          activeStreamingMessageId:
+            s.activeStreamingMessageId === ev.messageId ? null : s.activeStreamingMessageId,
+        }));
+        break;
+      case 'messageAppended':
+        set((s) => {
+          const msgs = [...s.messages];
+          if (ev.message.role === 'tool') {
+            const trailingUserIndices: number[] = [];
+            for (let idx = msgs.length - 1; idx >= 0; idx--) {
+              if (msgs[idx].role === 'user' && msgs[idx].isCorrection) {
+                trailingUserIndices.push(idx);
+              } else {
+                break;
+              }
+            }
+            if (trailingUserIndices.length > 0) {
+              msgs.splice(trailingUserIndices[trailingUserIndices.length - 1], 0, ev.message);
+            } else {
+              msgs.push(ev.message);
+            }
+          } else {
+            msgs.push(ev.message);
+          }
+          return { messages: msgs };
+        });
+        void persistCurrentSession();
+        break;
+      case 'toolCallOutput':
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === ev.messageId && m.tool_calls
+              ? {
+                  ...m,
+                  tool_calls: m.tool_calls.map((c) =>
+                    c.id === ev.toolCallId ? { ...c, output: ev.output } : c,
+                  ),
+                }
+              : m,
+          ),
+        }));
+        break;
+      case 'toolCallStarted':
+        set({ activeExecutingToolCallId: ev.toolCallId });
+        break;
+      case 'toolCallFinished':
+        set((s) => ({
+          activeExecutingToolCallId:
+            s.activeExecutingToolCallId === ev.toolCallId ? null : s.activeExecutingToolCallId,
+        }));
+        break;
+      case 'executionRequest':
+        void (async () => {
+          let result: unknown;
+          const toolArgs =
+            ev.arguments && typeof ev.arguments === 'object' && !Array.isArray(ev.arguments)
+              ? (ev.arguments as Record<string, unknown>)
+              : {};
+          try {
+            result = await dispatchToolCall(ev.name, toolArgs);
+          } catch (err: unknown) {
+            result = {
+              success: false,
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+          const uiContext = buildActiveStateSummary();
+          try {
+            await sendToolResult(runId, ev.toolCallId, result, uiContext);
+          } catch {
+            // run 已结束时忽略
+          }
+        })();
+        break;
+      case 'approvalRequest': {
+        const args =
+          ev.args && typeof ev.args === 'object' && !Array.isArray(ev.args)
+            ? ev.args
+            : {};
+        const { description, diffSummary } = buildActionDescription(ev.toolName, args);
+        set((s) => ({
+          pendingActions: [
+            ...s.pendingActions,
+            {
+              id: ev.id,
+              toolCallId: ev.toolCallId,
+              toolName: ev.toolName,
+              args,
+              description,
+              diffSummary,
+              status: 'pending',
+              createdAt: ev.createdAt,
+              isUserInput: ev.isUserInput || undefined,
+            },
+          ],
+        }));
+        break;
+      }
+      case 'pendingActionUpdated':
+        set((s) => ({
+          pendingActions: s.pendingActions.map((act) =>
+            act.id === ev.id
+              ? { ...act, status: ev.status, userResponse: ev.userResponse ?? act.userResponse }
+              : act,
+          ),
+        }));
+        break;
+      case 'agentStatus':
+        set({ agentStatus: ev.status });
+        break;
+      case 'runFinished':
+        set({ activeExecutingToolCallId: null, activeStreamingMessageId: null });
+        activeRun = null;
+        if (ev.reason === 'iteration_limit') {
+          const notice: AIMessage = {
+            id: `msg_${Date.now()}_iteration_limit`,
+            role: 'assistant',
+            content: getLL().ai.copilot.iteration_limit_reached({
+              count: ev.maxIterations ?? 0,
+            }),
+            timestamp: Date.now(),
+            status: 'done',
+          };
+          set((s) => ({
+            messages: [...s.messages, notice],
+            agentStatus: 'idle',
+          }));
+          void persistCurrentSession();
+        } else if (ev.reason === 'error') {
+          const errorMsg = ev.error || 'Unknown AI error';
+          set((s) => ({
+            messages: [
+              ...s.messages
+                .filter(
+                  (m) =>
+                    !(
+                      m.status === 'streaming' &&
+                      !m.content?.trim() &&
+                      !m.thought?.trim() &&
+                      (!m.tool_calls || m.tool_calls.length === 0)
+                    ),
+                )
+                .map((m) =>
+                  m.status === 'streaming' ? { ...m, status: 'done' as const } : m,
+                ),
+              {
+                id: `msg_${Date.now()}_error`,
+                role: 'assistant',
+                content: errorMsg,
+                status: 'error',
+                error: errorMsg,
+                timestamp: Date.now(),
+              },
+            ],
+            error: errorMsg,
+            agentStatus: 'error',
+          }));
+          void persistCurrentSession();
+        } else {
+          set({ agentStatus: 'idle' });
+          void persistCurrentSession();
+        }
+        break;
     }
   },
 
@@ -822,9 +1039,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
       get().agentStatus === 'executing_tools' ||
       get().agentStatus === 'waiting_confirmation';
     // 若当前 Agent 正在生成中，直接转入中途插话纠偏逻辑，不重置对话与上下文！
-    if (isGenerating && (!activeLoop || !activeLoop.signal.aborted)) {
-      // 特别检查：如果当前正处于人工交互 (ask_user) 等待状态，
-      // 用户在底部主输入框中输入内容往往是直接回复该问题，优先作为交互回答提交，避免产生多余纠偏消息与状态不匹配！
+    if (isGenerating) {
       const pendingUserInput = get().pendingActions.find(
         (act) => act.status === 'pending' && (act.isUserInput || act.toolName === 'ask_user'),
       );
@@ -898,117 +1113,60 @@ export const useAIStore = create<AIStore>((set, get) => ({
       get().renameSession(activeSessionId, autoTitle);
     }
 
-    // 异步保存会话数据
-    const persistCurrentSession = async () => {
-      const sessId = get().currentSessionId;
-      if (!sessId) return;
-      const currentMeta = get().sessions.find((s) => s.id === sessId);
-      const sessionObj: AISession = {
-        id: sessId,
-        title: currentMeta ? currentMeta.title : getLL().ai.copilot.new_session_title(),
-        createdAt: currentMeta ? currentMeta.createdAt : Date.now(),
-        updatedAt: Date.now(),
-        workspace: get().activeWorkspace ?? undefined,
-        messages: get().messages.filter((m) => {
-          if (m.role === 'assistant') {
-            const hasContent = Boolean(m.content && m.content.trim().length > 0);
-            const hasThought = Boolean(m.thought && m.thought.trim().length > 0);
-            const hasToolCalls = Boolean(m.tool_calls && m.tool_calls.length > 0);
-            return hasContent || hasThought || hasToolCalls;
-          }
-          return true;
-        }),
-      };
-      await aiSessionStorage.saveSession(sessionObj);
-      const updatedList = await aiSessionStorage.listSessions();
-      set({ sessions: updatedList });
-    };
-
     await persistCurrentSession();
 
-    const loop = startAgentLoop({
-      provider: activeProvider,
-      tools: getAllAIToolDefinitions(),
-      maxIterations: Math.max(5, Math.min(100, settings.aiMaxIterations ?? 20)),
-      callModel: (req) =>
-        streamChatCompletion(
-          req.provider,
-          req.messages,
-          req.tools,
-          req.callbacks,
-          req.signal,
-        ),
-      buildSystemPromptText: () =>
-        `${buildSystemPrompt(settings.aiCustomSystemPrompt)}\n\n${buildActiveStateSummary()}`,
-      getSteerPrefix: () => getLL().ai.copilot.steer_prefix(),
-      getMessages: () => get().messages,
-      updateMessages: (updater) =>
-        set((s) => ({ messages: updater(s.messages) })),
-      setAgentStatus: (status) => set({ agentStatus: status }),
-      setActiveStreamingMessageId: (id) =>
-        set({ activeStreamingMessageId: id }),
-      setActiveExecutingToolCallId: (id) =>
-        set({ activeExecutingToolCallId: id }),
-      persistSession: persistCurrentSession,
-      isAlwaysTrustHighRisk: () => get().alwaysTrustHighRisk,
-      createPendingAction,
-      addPendingAction: (action) =>
-        set((s) => ({ pendingActions: [...s.pendingActions, action] })),
-      awaitResolution: (action) =>
-        new Promise((resolve) => {
-          pendingResolvers.set(action.id, resolve);
-        }),
-      isHighRiskTool,
-      dispatchToolCall,
-      iterationLimitText: (count) =>
-        getLL().ai.copilot.iteration_limit_reached({ count }),
-    });
-    activeLoop = loop;
+    const runId = crypto.randomUUID();
+    activeRun = { runId, sessionId: activeSessionId };
     try {
-      await loop.promise;
+      await startAgent(
+        {
+          runId,
+          provider: activeProvider,
+          history: get().messages,
+          activeStateSummary: buildActiveStateSummary(),
+          steerPrefix: getLL().ai.copilot.steer_prefix(),
+          customSystemPrompt: settings.aiCustomSystemPrompt,
+          maxIterations: Math.max(5, Math.min(100, settings.aiMaxIterations ?? 20)),
+          alwaysTrustHighRisk: get().alwaysTrustHighRisk,
+        },
+        (ev) => get().handleAgentEvent(runId, ev),
+      );
     } catch (err: unknown) {
-      if (!loop.signal.aborted) {
-        const errorMsg = err instanceof Error ? err.message : String(err);
-        set((s) => ({
-          error: errorMsg,
-          agentStatus: 'error',
-          messages: [
-            ...s.messages
-              .filter(
-                (m) =>
-                  !(
-                    m.status === 'streaming' &&
-                    !m.content?.trim() &&
-                    !m.thought?.trim() &&
-                    (!m.tool_calls || m.tool_calls.length === 0)
-                  ),
-              )
-              .map((m) =>
-                m.status === 'streaming' ? { ...m, status: 'done' as const } : m,
-              ),
-            {
-              id: `msg_${Date.now()}_error`,
-              role: 'assistant',
-              content: errorMsg,
-              status: 'error',
-              error: errorMsg,
-              timestamp: Date.now(),
-            },
-          ],
-        }));
-        await persistCurrentSession();
+      if (activeRun?.runId === runId) {
+        activeRun = null;
       }
-    } finally {
-      activeLoop = null;
-      if (get().agentStatus !== 'waiting_confirmation') {
-        set({
-          agentStatus: 'idle',
-          activeStreamingMessageId: null,
-          activeExecutingToolCallId: null,
-        });
-      }
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      set((s) => ({
+        error: errorMsg,
+        agentStatus: 'error',
+        messages: [
+          ...s.messages
+            .filter(
+              (m) =>
+                !(
+                  m.status === 'streaming' &&
+                  !m.content?.trim() &&
+                  !m.thought?.trim() &&
+                  (!m.tool_calls || m.tool_calls.length === 0)
+                ),
+            )
+            .map((m) =>
+              m.status === 'streaming' ? { ...m, status: 'done' as const } : m,
+            ),
+          {
+            id: `msg_${Date.now()}_error`,
+            role: 'assistant',
+            content: errorMsg,
+            status: 'error',
+            error: errorMsg,
+            timestamp: Date.now(),
+          },
+        ],
+      }));
+      await persistCurrentSession();
     }
   },
+
   retryLastMessage: async () => {
     const isGenerating =
       get().agentStatus === 'thinking' ||
@@ -1035,7 +1193,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   reset: () => {
-    get().stopGeneration();
+    abortActiveRunForTransition();
     set({
       ...initialState,
       isFloating: getStoredFloating(),
@@ -1043,4 +1201,5 @@ export const useAIStore = create<AIStore>((set, get) => ({
       alwaysTrustHighRisk: getStoredAlwaysTrustHighRisk(),
     });
   },
-}));
+  };
+});

@@ -1,8 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  executionToolDefinitions,
-  executionToolHandlers,
-} from '@/services/ai/tools/executionTools';
+import { executionToolHandlers } from '@/services/ai/tools/executionTools';
 import * as tauriService from '@/services/tauri';
 import { useFlowStore } from '@/stores/flow';
 import { useExecutionStore } from '@/stores/execution';
@@ -16,15 +13,6 @@ describe('executionTools', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it('定义了完整的执行与调试工具，包含 diagnose_flow_errors', () => {
-    const names = executionToolDefinitions.map((t) => t.function.name);
-    expect(names).toContain('validate_flow');
-    expect(names).toContain('run_flow');
-    expect(names).toContain('cancel_flow_execution');
-    expect(names).toContain('get_last_execution_report');
-    expect(names).toContain('diagnose_flow_errors');
   });
 
   describe('validate_flow & run_flow pre-validation', () => {

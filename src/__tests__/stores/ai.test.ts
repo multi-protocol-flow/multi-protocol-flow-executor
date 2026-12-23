@@ -1,9 +1,22 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useAIStore } from '@/stores/ai';
 import { useSettingsStore } from '@/stores/settings';
 import { useFlowStore } from '@/stores/flow';
 import { aiSessionStorage } from '@/services/storage/aiSessionStorage';
-import * as openaiClientModule from '@/services/ai/openaiClient';
+import * as hostAgentModule from '@/services/ai/hostAgent';
+import type { AgentStartParams, AiAgentEvent } from '@/types/ai';
+
+let startCalls: Array<{ params: AgentStartParams; onEvent: (ev: AiAgentEvent) => void }> = [];
+
+function mockStartAgent(
+  impl?: (params: AgentStartParams, onEvent: (ev: AiAgentEvent) => void) => Promise<void> | void,
+) {
+  startCalls = [];
+  return vi.spyOn(hostAgentModule, 'startAgent').mockImplementation(async (params, onEvent) => {
+    startCalls.push({ params, onEvent });
+    if (impl) await impl(params, onEvent);
+  });
+}
 
 describe('aiStore', () => {
   beforeEach(async () => {
@@ -23,6 +36,11 @@ describe('aiStore', () => {
       aiEnabled: true,
     });
     useFlowStore.getState().reset();
+    startCalls = [];
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('初始状态正确', () => {
@@ -448,20 +466,24 @@ describe('aiStore', () => {
   });
 
   it('流式生成时高频推送大量 thinking chunk 能被平滑缓冲并最终完整落库', async () => {
-    const streamSpy = vi
-      .spyOn(openaiClientModule, 'streamChatCompletion')
-      .mockImplementation(async (_cfg, _msgs, _tools, callbacks) => {
-        // 模拟数千甚至上万字的大量高频 thinking chunk
-        for (let i = 0; i < 20; i++) {
-          callbacks?.onThoughtChunk?.(`thinking chunk ${i}; `);
-        }
-        callbacks?.onContentChunk?.('Final content answer.');
-
-        return {
+    mockStartAgent((_params, onEvent) => {
+      onEvent({ type: 'assistantStarted', messageId: 'a1' });
+      for (let i = 0; i < 20; i++) {
+        onEvent({ type: 'thoughtDelta', messageId: 'a1', delta: `thinking chunk ${i}; ` });
+      }
+      onEvent({ type: 'contentDelta', messageId: 'a1', delta: 'Final content answer.' });
+      onEvent({
+        type: 'assistantCompleted',
+        message: {
+          id: 'a1',
+          role: 'assistant',
           content: 'Final content answer.',
           thought: Array.from({ length: 20 }, (_, i) => `thinking chunk ${i}; `).join(''),
-        };
+          status: 'done',
+          timestamp: Date.now(),
+        },
       });
+    });
 
     await useAIStore.getState().sendMessage('请深度推理');
 
@@ -473,8 +495,163 @@ describe('aiStore', () => {
     expect(assistantMsg?.thought).toContain('thinking chunk 0;');
     expect(assistantMsg?.thought).toContain('thinking chunk 19;');
     expect(assistantMsg?.status).toBe('done');
+  });
 
-    streamSpy.mockRestore();
+  it('handleAgentEvent: executionRequest 分发工具并以最新 uiContext 回传结果', async () => {
+    const sendSpy = vi.spyOn(hostAgentModule, 'sendToolResult').mockResolvedValue();
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('检查节点 schema');
+
+    expect(startCalls).toHaveLength(1);
+    const { params, onEvent } = startCalls[0];
+
+    onEvent({ type: 'assistantStarted', messageId: 'a1' });
+    onEvent({ type: 'contentDelta', messageId: 'a1', delta: 'Hi ' });
+    onEvent({
+      type: 'assistantCompleted',
+      message: { id: 'a1', role: 'assistant', content: 'Hi ', status: 'done', timestamp: Date.now() },
+    });
+    expect(useAIStore.getState().messages.find((m) => m.id === 'a1')?.content).toBe('Hi ');
+
+    useFlowStore.getState().setFlow({
+      uuid: 'flow-before',
+      name: 'BeforeFlow',
+      nodes: [],
+      connections: [],
+    });
+    useFlowStore.getState().setFlow({
+      uuid: 'flow-after',
+      name: 'AfterFlow',
+      nodes: [],
+      connections: [],
+    });
+    onEvent({
+      type: 'executionRequest',
+      toolCallId: 'tc1',
+      name: 'get_node_type_schema',
+      arguments: { node_type: 'http:request' },
+    });
+    await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+
+    const call = sendSpy.mock.calls[0];
+    expect(call[0]).toBe(params.runId);
+    expect(call[1]).toBe('tc1');
+    expect((call[2] as { success: boolean }).success).toBe(true);
+    expect(call[3]).toContain('AfterFlow');
+  });
+
+  it('handleAgentEvent: approvalRequest 生成本地化描述并委托 resolveAction', async () => {
+    const resolveSpy = vi.spyOn(hostAgentModule, 'resolveAction').mockResolvedValue();
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('清空画布');
+
+    const { params, onEvent } = startCalls[0];
+    onEvent({
+      type: 'approvalRequest',
+      id: 'act1',
+      toolCallId: 'tc1',
+      toolName: 'clear_canvas',
+      args: {},
+      createdAt: Date.now(),
+      isUserInput: false,
+    });
+    const action = useAIStore.getState().pendingActions.find((a) => a.id === 'act1');
+    expect(action?.description).toContain('清空当前流程画布');
+    expect(action?.status).toBe('pending');
+    expect(useAIStore.getState().agentStatus).not.toBe('waiting_confirmation');
+
+    await useAIStore.getState().resolvePendingAction('act1', true, false);
+    expect(resolveSpy).toHaveBeenCalledWith(params.runId, 'act1', true, false, undefined);
+    expect(useAIStore.getState().pendingActions.find((a) => a.id === 'act1')?.status).toBe('approved');
+  });
+
+  it('handleAgentEvent: steer 委托 host 并追加纠偏消息', async () => {
+    const steerSpy = vi.spyOn(hostAgentModule, 'steerAgent').mockResolvedValue();
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('start');
+
+    const { params, onEvent } = startCalls[0];
+    const beforeMessages = useAIStore.getState().messages;
+    await useAIStore.getState().steerGeneration('change plan');
+    expect(steerSpy).toHaveBeenCalledWith(params.runId, 'change plan', undefined, expect.any(String));
+    expect(useAIStore.getState().messages).toEqual(beforeMessages);
+
+    onEvent({
+      type: 'messageAppended',
+      message: {
+        id: 'steer1',
+        role: 'user',
+        content: 'change plan',
+        isCorrection: true,
+        timestamp: Date.now(),
+      },
+    });
+    const msgs = useAIStore.getState().messages;
+    expect(msgs[msgs.length - 1].content).toBe('change plan');
+    expect(msgs[msgs.length - 1].isCorrection).toBe(true);
+    expect(msgs.filter((m) => m.content === 'change plan')).toHaveLength(1);
+  });
+
+  it('steerGeneration: host 拒绝时本地兜底追加纠偏消息并收敛状态', async () => {
+    vi.spyOn(hostAgentModule, 'steerAgent').mockRejectedValue(new Error('unknown AI run'));
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('start');
+
+    await useAIStore.getState().steerGeneration('change plan');
+
+    const state = useAIStore.getState();
+    expect(state.agentStatus).toBe('idle');
+    const last = state.messages[state.messages.length - 1];
+    expect(last.content).toBe('change plan');
+    expect(last.isCorrection).toBe(true);
+  });
+
+  it('startAgent 拒绝时清理活动 run 并追加错误消息', async () => {
+    mockStartAgent(() => Promise.reject(new Error('network down')));
+    await useAIStore.getState().sendMessage('boom start');
+    const state = useAIStore.getState();
+    expect(state.error).toBe('network down');
+    expect(state.agentStatus).toBe('error');
+    const last = state.messages[state.messages.length - 1];
+    expect(last.status).toBe('error');
+    expect(last.content).toBe('network down');
+  });
+
+  it('会话切换/清空时停止活动 run 并忽略迟到事件', async () => {
+    const stopSpy = vi.spyOn(hostAgentModule, 'stopAgent').mockResolvedValue();
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('run');
+    const { params, onEvent } = startCalls[0];
+
+    useAIStore.getState().clearMessages();
+    expect(stopSpy).toHaveBeenCalledWith(params.runId);
+    onEvent({ type: 'assistantStarted', messageId: 'stale-assistant' });
+    expect(useAIStore.getState().messages).toHaveLength(0);
+  });
+
+  it('stopGeneration 在存在活动 run 时调用 stopAgent', async () => {
+    const stopSpy = vi.spyOn(hostAgentModule, 'stopAgent').mockResolvedValue();
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('run');
+    const { params } = startCalls[0];
+
+    useAIStore.getState().stopGeneration();
+    expect(stopSpy).toHaveBeenCalledWith(params.runId);
+  });
+
+  it('handleAgentEvent: runFinished error 追加错误消息并设置错误状态', async () => {
+    mockStartAgent();
+    await useAIStore.getState().sendMessage('boom');
+    const { onEvent } = startCalls[0];
+
+    onEvent({ type: 'runFinished', reason: 'error', error: 'network down' });
+
+    const state = useAIStore.getState();
+    expect(state.error).toBe('network down');
+    expect(state.agentStatus).toBe('error');
+    const last = state.messages[state.messages.length - 1];
+    expect(last.status).toBe('error');
+    expect(last.content).toBe('network down');
   });
 
   describe('compactHistory & slash command interception', () => {
@@ -503,11 +680,10 @@ describe('aiStore', () => {
         ],
       });
 
-      const streamSpy = vi
-        .spyOn(openaiClientModule, 'streamChatCompletion')
-        .mockResolvedValue({
-          content: '### Objective\n- User created HTTP request and assertions.',
-        });
+      vi.spyOn(hostAgentModule, 'compactHistory').mockResolvedValue({
+        content: '### Objective\n- User created HTTP request and assertions.',
+        estimatedTokens: 42,
+      });
 
       const res = await useAIStore.getState().compactHistory();
       expect(res).toBe(true);
@@ -529,27 +705,22 @@ describe('aiStore', () => {
       expect(loaded?.messages).toHaveLength(5);
       expect(loaded?.messages[4].isSummary).toBe(true);
 
-      streamSpy.mockRestore();
     });
 
-    it('sendMessage 遇到 /clear 指令自动拦截执行，不触发大模型请求', async () => {
-      const streamSpy = vi.spyOn(openaiClientModule, 'streamChatCompletion');
+    it('sendMessage 遇到 /clear 指令自动拦截执行，不触发生成 run', async () => {
+      const startSpy = vi.spyOn(hostAgentModule, 'startAgent');
       useAIStore.setState({
         messages: [{ id: '1', role: 'user', content: 'hello', timestamp: 1 }],
       });
 
       await useAIStore.getState().sendMessage('/clear');
 
-      // messages 已被清空
       expect(useAIStore.getState().messages).toHaveLength(0);
-      // streamChatCompletion 未被调用
-      expect(streamSpy).not.toHaveBeenCalled();
-
-      streamSpy.mockRestore();
+      expect(startSpy).not.toHaveBeenCalled();
     });
 
     it('sendMessage 遇到 /help 指令自动拦截并追加指令说明', async () => {
-      const streamSpy = vi.spyOn(openaiClientModule, 'streamChatCompletion');
+      const startSpy = vi.spyOn(hostAgentModule, 'startAgent');
 
       await useAIStore.getState().sendMessage('/help');
 
@@ -557,9 +728,7 @@ describe('aiStore', () => {
       expect(msgs).toHaveLength(1);
       expect(msgs[0].role).toBe('assistant');
       expect(msgs[0].content).toContain('/compact');
-      expect(streamSpy).not.toHaveBeenCalled();
-
-      streamSpy.mockRestore();
+      expect(startSpy).not.toHaveBeenCalled();
     });
 
     it('compactHistory 处于生成状态中阻断执行并返回 false', async () => {
@@ -592,16 +761,14 @@ describe('aiStore', () => {
       useAIStore.setState({ messages: sess1Messages });
 
       // 模拟 streamChatCompletion 执行中途用户切换到了会话2
-      const streamSpy = vi
-        .spyOn(openaiClientModule, 'streamChatCompletion')
-        .mockImplementation(async () => {
-          // 模拟异步返回前，用户点击了切换到会话2
-          useAIStore.setState({
-            currentSessionId: sess2,
-            messages: [{ id: 's2_m1', role: 'user' as const, content: '会话2内容', timestamp: 10 }],
-          });
-          return { content: '会话1结构化摘要' };
+      vi.spyOn(hostAgentModule, 'compactHistory').mockImplementation(async () => {
+        // 模拟异步返回前，用户点击了切换到会话2
+        useAIStore.setState({
+          currentSessionId: sess2,
+          messages: [{ id: 's2_m1', role: 'user' as const, content: '会话2内容', timestamp: 10 }],
         });
+        return { content: '会话1结构化摘要', estimatedTokens: 12 };
+      });
 
       const res = await useAIStore.getState().compactHistory();
       expect(res).toBe(true);
@@ -617,61 +784,35 @@ describe('aiStore', () => {
       expect(savedSess1?.messages).toBeDefined();
       expect(savedSess1?.messages.some((m) => m.isSummary)).toBe(true);
 
-      streamSpy.mockRestore();
     });
 
     it('sendMessage 在正在执行压缩时阻断新消息提交', async () => {
-      const streamSpy = vi.spyOn(openaiClientModule, 'streamChatCompletion');
+      const startSpy = vi.spyOn(hostAgentModule, 'startAgent');
       useAIStore.setState({ isCompacting: true });
 
       await useAIStore.getState().sendMessage('新提问');
 
-      // 没有触发大模型生成，新提问未加入 messages
-      expect(streamSpy).not.toHaveBeenCalled();
+      expect(startSpy).not.toHaveBeenCalled();
       expect(useAIStore.getState().messages).toHaveLength(0);
-
-      streamSpy.mockRestore();
     });
   });
   it('当达到最大迭代轮次且未自然完成时，自动追加友好提示消息并停止', async () => {
-    // 将最大轮次设置为 5 次便于测试
     useSettingsStore.setState({ aiMaxIterations: 5 });
-
-    let callCount = 0;
-    const streamSpy = vi
-      .spyOn(openaiClientModule, 'streamChatCompletion')
-      .mockImplementation(async () => {
-        callCount++;
-        // 每一轮都模拟模型发起 tool_calls（如 get_flow_nodes_config）
-        return {
-          content: `第 ${callCount} 轮正在排查...`,
-          tool_calls: [
-            {
-              id: `call_${callCount}`,
-              type: 'function',
-              function: {
-                name: 'get_flow_nodes_config',
-                arguments: '{}',
-              },
-            },
-          ],
-        };
-      });
+    mockStartAgent();
 
     await useAIStore.getState().sendMessage('请一直帮我排查');
+    expect(startCalls).toHaveLength(1);
+    const { params, onEvent } = startCalls[0];
+    expect(params.maxIterations).toBe(5);
 
-    // 验证调用了 5 次（maxIterations = 5）
-    expect(callCount).toBe(5);
+    onEvent({ type: 'runFinished', reason: 'iteration_limit', maxIterations: 5 });
 
     const messages = useAIStore.getState().messages;
-    // 验证最后一条消息是提醒消息
     const lastMsg = messages[messages.length - 1];
     expect(lastMsg.role).toBe('assistant');
     expect(lastMsg.id).toContain('iteration_limit');
     expect(lastMsg.content).toContain('5');
     expect(lastMsg.content).toContain('已达单次最大操作限制');
     expect(useAIStore.getState().agentStatus).toBe('idle');
-
-    streamSpy.mockRestore();
   });
 });

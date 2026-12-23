@@ -4,46 +4,6 @@
 
 import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore } from '@/stores/settings';
-import type { AIToolDefinition } from '@/types/ai';
-
-export const pluginToolDefinitions: AIToolDefinition[] = [
-  {
-    type: 'function',
-    function: {
-      name: 'list_plugins',
-      description: 'List all currently installed protocol and capability plugins in MPE.',
-      parameters: {
-        type: 'object',
-        properties: {},
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'install_marketplace_plugin',
-      description: 'Download and install a plugin from the plugin marketplace. [HIGH RISK]',
-      parameters: {
-        type: 'object',
-        properties: {
-          plugin_name: {
-            type: 'string',
-            description: 'Name of the plugin to install (e.g. mpe-plugin-redis, mpe-plugin-grpc).',
-          },
-          version: {
-            type: 'string',
-            description: 'Optional specific version to install.',
-          },
-          marketplace_url: {
-            type: 'string',
-            description: 'Optional custom marketplace URL override.',
-          },
-        },
-        required: ['plugin_name'],
-      },
-    },
-  },
-];
 
 export const pluginToolHandlers = {
   async list_plugins() {

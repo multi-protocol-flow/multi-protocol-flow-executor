@@ -1,56 +1,22 @@
-import type { AIToolDefinition, AIToolCall, AIPendingAction } from '@/types/ai';
-
 /**
- * AI Tool Registry & Dispatcher
+ * AI Tool Registry & Dispatcher (GUI execution backend only).
+ *
+ * The tool catalog itself lives in the Rust host (`flow-engine-ai`); this
+ * module only executes tool handlers against the running GUI stores.
  */
 
 import { useFlowStore } from '@/stores/flow';
 import { getLL } from '@/i18n/i18n-lazy';
 
-import { canvasToolDefinitions, canvasToolHandlers } from './tools/canvasTools';
-import { scriptToolDefinitions, scriptToolHandlers } from './tools/scriptTools';
-import { flowFileToolDefinitions, flowFileToolHandlers } from './tools/flowFileTools';
-import {
-  datasourcePluginToolDefinitions,
-  datasourcePluginToolHandlers,
-} from './tools/datasourcePluginTools';
-import { pluginToolDefinitions, pluginToolHandlers } from './tools/pluginTools';
-import {
-  envAndSettingsToolDefinitions,
-  envAndSettingsToolHandlers,
-} from './tools/envAndSettingsTools';
-import {
-  executionToolDefinitions,
-  executionToolHandlers,
-} from './tools/executionTools';
-import {
-  workspaceToolDefinitions,
-  workspaceToolHandlers,
-} from './tools/workspaceTools';
-import {
-  terminalToolDefinitions,
-  terminalToolHandlers,
-  isSafeTerminalCommand,
-} from './tools/terminalTools';
-import { interactiveToolDefinitions } from './tools/interactiveTools';
-
-/**
- * 获取所有可供 LLM 调用的工具定义列表
- */
-export function getAllAIToolDefinitions(): AIToolDefinition[] {
-  return [
-    ...canvasToolDefinitions,
-    ...scriptToolDefinitions,
-    ...flowFileToolDefinitions,
-    ...datasourcePluginToolDefinitions,
-    ...pluginToolDefinitions,
-    ...envAndSettingsToolDefinitions,
-    ...executionToolDefinitions,
-    ...workspaceToolDefinitions,
-    ...terminalToolDefinitions,
-    ...interactiveToolDefinitions,
-  ];
-}
+import { canvasToolHandlers } from './tools/canvasTools';
+import { scriptToolHandlers } from './tools/scriptTools';
+import { flowFileToolHandlers } from './tools/flowFileTools';
+import { datasourcePluginToolHandlers } from './tools/datasourcePluginTools';
+import { pluginToolHandlers } from './tools/pluginTools';
+import { envAndSettingsToolHandlers } from './tools/envAndSettingsTools';
+import { executionToolHandlers } from './tools/executionTools';
+import { workspaceToolHandlers } from './tools/workspaceTools';
+import { terminalToolHandlers } from './tools/terminalTools';
 
 /**
  * 所有工具的执行 Handler 映射表
@@ -182,23 +148,6 @@ const ALL_HANDLERS: Record<
     answer: typeof args.answer === 'string' ? args.answer : '',
   }),
 };
-/**
- * 判断是否为高风险操作（需 UI 拦截确认）
- */
-export function isHighRiskTool(
-  toolName: string,
-  args?: Record<string, unknown>,
-): boolean {
-  if (toolName === 'run_terminal_command') {
-    const command = typeof args?.command === 'string' ? args.command : '';
-    return !isSafeTerminalCommand(command);
-  }
-  return [
-    'delete_nodes',
-    'clear_canvas',
-    'install_marketplace_plugin',
-  ].includes(toolName);
-}
 
 /**
  * 构造高风险操作的展示描述与 Diff Summary
@@ -261,30 +210,6 @@ export function buildActionDescription(
         description: `Execute: ${toolName}`,
       };
   }
-}
-
-/**
- * 创建高风险待确认操作对象
- */
-export function createPendingAction(
-  toolCall: AIToolCall,
-  parsedArgs: Record<string, unknown>,
-): AIPendingAction {
-  const { description, diffSummary } = buildActionDescription(
-    toolCall.function.name,
-    parsedArgs,
-  );
-
-  return {
-    id: `action_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    toolCallId: toolCall.id,
-    toolName: toolCall.function.name,
-    args: parsedArgs,
-    description,
-    diffSummary,
-    status: 'pending',
-    createdAt: Date.now(),
-  };
 }
 
 /**
