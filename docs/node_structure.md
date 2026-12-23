@@ -1,5 +1,7 @@
 # 后端节点设计结构
 
+> **实现同步提示（2026-12-23）**：本文为 v2.0 历史设计稿，部分节点类型/字段已演进；当前类型定义以 `src-tauri/crates/flow-engine-core/src/node_config.rs` 与 `src/types/node.ts` 为准。
+
 **版本**：v2.0
 
 ## 概述

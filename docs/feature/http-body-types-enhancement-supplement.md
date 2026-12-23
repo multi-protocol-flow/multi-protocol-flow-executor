@@ -2,7 +2,8 @@
 
 **版本**: v1.3-supplement  
 **日期**: 2026-02-28  
-**关联文档**: [http-body-types-enhancement.md](./http-body-types-enhancement.md)
+**关联文档**: [http-body-types-enhancement.md](./http-body-types-enhancement.md)  
+**状态**: 已实现（历史补充设计稿）
 
 ---
 

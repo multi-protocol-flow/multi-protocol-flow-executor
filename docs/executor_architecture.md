@@ -1,5 +1,7 @@
 # 执行器设计大框文档
 
+> **实现同步提示（2026-12-23）**：本文为 v2.0（2026-02-10）历史架构稿，未覆盖当前已实现的 Setup/Main/Teardown 生命周期、`on_error`、循环/延时节点、插件节点、调试/压测/数据集执行等。当前实现以 `src-tauri/crates/flow-engine-executor/src/` 与仓库 `AGENTS.md` 为准，待后续同步。
+
 **文档位置**：`docs/executor_architecture.md`
 **语言**：中文
 **版本**：v2.0

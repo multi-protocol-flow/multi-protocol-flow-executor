@@ -1,5 +1,7 @@
 # 后端执行器报告结构
 
+> **实现同步提示（2026-12-23）**：本文为 v2.0 历史设计稿，当前报告已新增阶段报告、`resolved_config`、`variable_changes`、`plugin_data`、`ws_streams` 等字段；以 `src-tauri/crates/flow-engine-core/src/report.rs` 为准。
+
 **版本**：v2.0
 
 ## 设计原则

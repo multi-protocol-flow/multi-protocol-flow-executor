@@ -1,6 +1,6 @@
 # `flow:delay` 延时节点 — 设计与实现规范
 
-**状态**：草案（待实现） | **影响面**：`flow-engine-core` / `flow-engine-executor` / 前端三注册表
+**状态**：已实现（2026-12-23 核对） | **影响面**：`flow-engine-core` / `flow-engine-executor` / 前端三注册表
 
 **相关**：循环间隔见 [`docs/flow-loop.md`](./flow-loop.md) §3.6
 

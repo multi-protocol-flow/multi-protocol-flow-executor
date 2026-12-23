@@ -1,6 +1,6 @@
 # `flow:loop` 循环节点 — 设计与实现规范
 
-**状态**：草案（待实现） | **影响面**：`flow-engine-core` / `flow-engine-executor` / 前端三注册表
+**状态**：已实现（2026-12-23 核对；`flow:break` / `flow:continue` P2 尚未实现） | **影响面**：`flow-engine-core` / `flow-engine-executor` / 前端三注册表
 
 **相关**：图内任意位置的等待见 [`docs/flow-delay.md`](./flow-delay.md)；本节点的迭代间隔见 §3.6
 

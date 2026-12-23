@@ -6,7 +6,9 @@
 > `docs/plugin-protocol.md`. This file is the host-side historical copy;
 > the standalone repo is authoritative.
 
-> **Status:** normative (M5). This guide covers writing plugins for the MPE
+> **Status:** historical host-side snapshot (M5); implementation details may
+> lag the current host. The standalone repository is authoritative. This
+> guide covers writing plugins for the MPE
 > host: the Rust SDK (first-class), the Python and Node templates (light),
 > the `plugin.json` manifest, and the wire contract. The normative transport
 > spec lives in `docs/plugin-protocol.md`; the overall architecture lives in
@@ -371,16 +373,19 @@ echo '{"jsonrpc":"2.0","id":2,"method":"execute","params":{"config":{"a":2,"b":3
 
 ## 7. Known limitations (P0)
 
-- `mpe run-node` stays built-in-only; plugin node types run via `mpe run`
-  flows (`TODO(plugin)` marker in `SUPPORTED_SINGLE_NODE_TYPES`).
+- Historical P0 note: single-node execution originally covered built-ins only.
+  The current host gates plugin nodes through each node's
+  `capabilities.single_node` declaration, so plugin connect nodes work with
+  `mpe run node` without editing a host whitelist.
 - The plugin process is spawned with the **host's working directory**;
   relative entry args (`args: ["plugin.py"]`) resolve against it.
 - Typed providers cannot cross the wire (P1); `provider_updates` are JSON
   values only.
 - A plugin compiled with `windows_subsystem = "windows"` has no usable
   stdio and cannot use this transport.
-- P1: iframe frontends, streaming (`execute_stream`), heartbeat, cancel
-  RPC, connection-pool SDK, marketplace, hot reload.
+- Historical P1 list: iframe frontends and the marketplace have since landed;
+  streaming (`execute_stream`), heartbeat, connection-pool SDK, and hot
+  reload remain open in the host architecture.
 
 ## 8. End-to-end check
 
