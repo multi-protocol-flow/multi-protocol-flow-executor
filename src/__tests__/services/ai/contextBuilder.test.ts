@@ -38,6 +38,12 @@ describe('contextBuilder', () => {
       expect(prompt).toContain('Mandatory Workflow Execution & Verification Protocol');
       expect(prompt).toContain('adaptive wrap layout');
     });
+
+    it('包含流程结构校验与验证通过判定契约', () => {
+      const prompt = buildSystemPrompt();
+      expect(prompt).toContain('validate_flow');
+      expect(prompt).toContain("verification.status === 'passed'");
+    });
     it('包含 flow:sub 子流程节点分类、端口规范与配置模式', () => {
       const prompt = buildSystemPrompt();
       expect(prompt).toContain("'flow:sub'");
