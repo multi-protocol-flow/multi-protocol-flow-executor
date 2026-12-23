@@ -142,19 +142,6 @@ describe('aiStore', () => {
     expect(useAIStore.getState().messages).toEqual([]);
   });
 
-  it('修改侧边栏宽度', () => {
-    const store = useAIStore.getState();
-    store.setPanelWidth(450);
-    expect(useAIStore.getState().panelWidth).toBe(450);
-
-    // 验证边界值夹取 (300 ~ 700)
-    store.setPanelWidth(100);
-    expect(useAIStore.getState().panelWidth).toBe(300);
-
-    store.setPanelWidth(1000);
-    expect(useAIStore.getState().panelWidth).toBe(700);
-  });
-
   it('浮动窗口状态切换与位置更新', () => {
     const store = useAIStore.getState();
     expect(store.isFloating).toBe(false);

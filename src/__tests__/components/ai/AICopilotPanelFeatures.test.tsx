@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { AICopilotPanel } from '@/components/ai/AICopilotPanel';
 import { useAIStore } from '@/stores/ai';
+import { useUIStore } from '@/stores/ui';
 import { useSettingsStore } from '@/stores/settings';
 import { getLL } from '@/i18n/i18n-lazy';
 import { aiSessionStorage } from '@/services/storage/aiSessionStorage';
@@ -11,6 +12,7 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
     await aiSessionStorage.clearAllSessions();
     useAIStore.getState().reset();
+    useUIStore.setState({ configPanelWidth: 380 });
     useSettingsStore.setState({
       aiProviders: [
         {
@@ -58,10 +60,10 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
   it('2. 停靠与浮动形态切换按钮及尺寸定位正确工作', async () => {
     const ll = getLL();
     await act(async () => {
+      useUIStore.setState({ configPanelWidth: 420 });
       useAIStore.setState({
         isCopilotOpen: true,
         isFloating: false,
-        panelWidth: 420,
       });
     });
 
@@ -97,6 +99,32 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     expect(useAIStore.getState().isFloating).toBe(false);
   });
 
+
+  it('2.1 停靠态与右侧配置面板共享宽度，并在宽屏下支持更大的宽度', async () => {
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    try {
+      useUIStore.setState({ configPanelWidth: 640 });
+      await act(async () => {
+        useAIStore.setState({ isCopilotOpen: true, isFloating: false });
+      });
+      const { container } = render(<AICopilotPanel />);
+      const dockedAside = container.querySelector('aside') as HTMLElement;
+      expect(dockedAside.style.width).toBe('640px');
+
+      const handle = screen.getByTitle(getLL().ai.copilot.drag_resize());
+      await act(async () => {
+        fireEvent.mouseDown(handle, { clientX: 900 });
+        fireEvent.mouseMove(document, { clientX: 750 });
+        fireEvent.mouseUp(document);
+      });
+      // 640 + 150 = 790：超过旧 500/700 限制，停在放开后的共享宽度上
+      expect(useUIStore.getState().configPanelWidth).toBe(790);
+      expect(dockedAside.style.width).toBe('790px');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+    }
+  });
 
   it('4. 执行中支持中途二次输入内容并展示中途纠偏按钮', async () => {
     const ll = getLL();
@@ -324,9 +352,9 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
       messages: testMessages,
     });
     await act(async () => {
+      useUIStore.setState({ configPanelWidth: 320 });
       useAIStore.setState({
         isCopilotOpen: true,
-        panelWidth: 320,
         isFloating: false,
         currentSessionId: 'sess-narrow',
         messages: testMessages,

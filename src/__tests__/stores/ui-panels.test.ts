@@ -365,9 +365,28 @@ describe('UIStore - 布局', () => {
       expect(useUIStore.getState().configPanelWidth).toBe(250);
     });
 
-    it('宽度有最大值限制（500）', () => {
-      useUIStore.getState().setConfigPanelWidth(600);
-      expect(useUIStore.getState().configPanelWidth).toBe(500);
+    it('小窗口下宽度最大值保持 500', () => {
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 });
+      try {
+        useUIStore.getState().setConfigPanelWidth(600);
+        expect(useUIStore.getState().configPanelWidth).toBe(500);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+      }
+    });
+
+    it('宽屏下右侧面板宽度最大值放开到 900', () => {
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 });
+      try {
+        useUIStore.getState().setConfigPanelWidth(1000);
+        expect(useUIStore.getState().configPanelWidth).toBe(900);
+        useUIStore.getState().setConfigPanelWidth(780);
+        expect(useUIStore.getState().configPanelWidth).toBe(780);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+      }
     });
 
     it('宽度在有效范围内正常设置', () => {

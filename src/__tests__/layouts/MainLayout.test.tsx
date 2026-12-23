@@ -291,20 +291,44 @@ describe('MainLayout - 右侧面板拖拽功能', () => {
       expect(mockSetConfigPanelWidth).toHaveBeenCalledWith(250);
     });
 
-    it('宽度不能大于最大值 500px', () => {
-      const { container } = render(<MainLayout />);
-      
-      const rightAside = container.querySelector('aside.border-l');
-      const resizeHandle = rightAside?.querySelector('[title="拖拽调整面板宽度"]') as HTMLElement;
-      
-      // 开始拖拽，当前宽度 320px
-      fireEvent.mouseDown(resizeHandle, { clientX: 500 });
-      
-      // 模拟鼠标向左移动 250px（宽度增加到 570，但应该限制在 500）
-      fireEvent.mouseMove(document, { clientX: 250 });
-      
-      // 验证宽度被限制在最大值
-      expect(mockSetConfigPanelWidth).toHaveBeenCalledWith(500);
+    it('小窗口下宽度不能大于放宽后的最大值 500px', () => {
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 });
+      try {
+        const { container } = render(<MainLayout />);
+
+        const rightAside = container.querySelector('aside.border-l');
+        const resizeHandle = rightAside?.querySelector('[title="拖拽调整面板宽度"]') as HTMLElement;
+
+        // 开始拖拽，当前宽度 320px
+        fireEvent.mouseDown(resizeHandle, { clientX: 500 });
+
+        // 模拟鼠标向左移动 250px（宽度增加到 570，但小窗口下限制在 500）
+        fireEvent.mouseMove(document, { clientX: 250 });
+
+        // 验证宽度被限制在最大值
+        expect(mockSetConfigPanelWidth).toHaveBeenCalledWith(500);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+      }
+    });
+
+    it('宽屏下右侧抽屉最大宽度放开到 900px', () => {
+      const originalInnerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 });
+      try {
+        const { container } = render(<MainLayout />);
+
+        const rightAside = container.querySelector('aside.border-l');
+        const resizeHandle = rightAside?.querySelector('[title="拖拽调整面板宽度"]') as HTMLElement;
+
+        fireEvent.mouseDown(resizeHandle, { clientX: 500 });
+        fireEvent.mouseMove(document, { clientX: -500 });
+
+        expect(mockSetConfigPanelWidth).toHaveBeenCalledWith(900);
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+      }
     });
 
     it('宽度在范围内时正常更新', () => {
