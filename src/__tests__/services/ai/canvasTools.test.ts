@@ -449,6 +449,89 @@ describe('canvasTools - batch_create_pipeline declarative topology & auto_run', 
     expect(result.execution?.status).toBe('success');
     expect(result.execution?.duration_ms).toBe(120);
     expect(result.execution?.failed_nodes).toEqual([]);
+    expect(result.verification).toEqual({
+      status: 'passed',
+      executed: true,
+      errors: [],
+    });
+  });
+
+  it('当 validate_flow 返回 invalid 时不执行流程并透出 validation.errors', async () => {
+    const validateSpy = vi
+      .spyOn(executionToolHandlers, 'validate_flow')
+      .mockResolvedValue({
+        valid: false,
+        errors: [{ code: 'E1', message: 'bad node' }],
+        warnings: [],
+      });
+    const runFlowSpy = vi.spyOn(executionToolHandlers, 'run_flow');
+
+    const result = await canvasToolHandlers.batch_create_pipeline({
+      nodes: [{ id: 'n1', type: 'http:request', name: 'Invalid Node' }],
+    });
+
+    expect(validateSpy).toHaveBeenCalledTimes(1);
+    expect(runFlowSpy).not.toHaveBeenCalled();
+    expect(result.success).toBe(true);
+    expect(result.verification).toEqual({
+      status: 'invalid',
+      executed: false,
+      errors: ['E1: bad node'],
+    });
+    expect(result.validation.errors).toEqual([
+      { code: 'E1', message: 'bad node' },
+    ]);
+    expect(result.execution).toBeUndefined();
+  });
+
+  it('校验通过但 auto_run: false 时返回 verification.status = not_run', async () => {
+    const validateSpy = vi
+      .spyOn(executionToolHandlers, 'validate_flow')
+      .mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    const runFlowSpy = vi.spyOn(executionToolHandlers, 'run_flow');
+
+    const result = await canvasToolHandlers.batch_create_pipeline({
+      nodes: [{ id: 'n1', type: 'http:request', name: 'No Run Node' }],
+      auto_run: false,
+    });
+
+    expect(validateSpy).toHaveBeenCalledTimes(1);
+    expect(runFlowSpy).not.toHaveBeenCalled();
+    expect(result.verification).toEqual({
+      status: 'not_run',
+      executed: false,
+      errors: [],
+    });
+    expect(result.execution).toBeUndefined();
+  });
+
+  it('执行失败时 verification.status = failed 且 errors 包含 diagnostic_summary', async () => {
+    vi.spyOn(executionToolHandlers, 'validate_flow').mockResolvedValue({
+      valid: true,
+      errors: [],
+      warnings: [],
+    });
+    vi.spyOn(executionToolHandlers, 'run_flow').mockResolvedValue({
+      success: false,
+      execution_time_ms: 30,
+      status: 'failed',
+      failed_nodes: ['Bad Node'],
+      failed_node_reports: [],
+      diagnostic_summary: 'Node failed: boom',
+      flow_error: undefined,
+      error: 'boom',
+    });
+
+    const result = await canvasToolHandlers.batch_create_pipeline({
+      nodes: [{ id: 'n1', type: 'http:request', name: 'Bad Node' }],
+      auto_run: true,
+    });
+
+    expect(result.verification).toEqual({
+      status: 'failed',
+      executed: true,
+      errors: ['Node failed: boom'],
+    });
   });
 
   it('当 auto_run 出现执行异常时，平滑捕获并在 execution 字段中返回失败信息，不抛出异常', async () => {

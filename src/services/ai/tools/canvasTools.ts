@@ -282,7 +282,7 @@ export const canvasToolDefinitions: AIToolDefinition[] = [
     function: {
       name: 'batch_create_pipeline',
       description:
-        'Create an entire multi-node pipeline or workflow branch in a single atomic step. Creates all nodes with their configs, connects them sequentially or via explicit declarative edges, and applies auto-layout. PREFER THIS tool when creating 2 or more connected workflow steps to avoid multi-turn latency and connection errors.',
+        'Create an entire multi-node pipeline or workflow branch in a single atomic step. Creates all nodes with their configs, connects them sequentially or via explicit declarative edges, and applies auto-layout. PREFER THIS tool when creating 2 or more connected workflow steps to avoid multi-turn latency and connection errors. If structural validation fails, the flow is not executed and the result returns verification.status=\'invalid\' with validation.errors; only verification.status=\'passed\' counts as verified.',
       parameters: {
         type: 'object',
         properties: {
@@ -351,7 +351,7 @@ export const canvasToolDefinitions: AIToolDefinition[] = [
           auto_run: {
             type: 'boolean',
             description:
-              'Whether to immediately execute and verify the workflow after creation and layout. Defaults to true. When user asks to write or create a workflow, it automatically executes to verify live results. Set to false only if explicitly requested not to run.',
+              'Whether to immediately execute and verify the workflow after creation and layout. Defaults to true. When user asks to write or create a workflow, it automatically executes to verify live results. Set to false only if explicitly requested not to run. Execution only happens after structural validation passes.',
           },
           connect_from_node_uuid: {
             type: 'string',
@@ -1285,8 +1285,9 @@ export const canvasToolHandlers = {
       error?: string;
     } | undefined;
 
+    const validation = await executionToolHandlers.validate_flow();
     const shouldAutoRun = args.auto_run !== false; // 默认执行：用户要求写流程默认写完执行
-    if (shouldAutoRun) {
+    if (validation.valid && shouldAutoRun) {
       try {
         const runRes = await executionToolHandlers.run_flow();
         const execReport = useExecutionStore.getState().report;
@@ -1315,11 +1316,38 @@ export const canvasToolHandlers = {
       }
     }
 
+    let verification: {
+      status: 'passed' | 'failed' | 'invalid' | 'not_run';
+      executed: boolean;
+      errors: string[];
+    };
+    if (!validation.valid) {
+      verification = {
+        status: 'invalid',
+        executed: false,
+        errors: validation.errors.map((e) => `${e.code}: ${e.message}`),
+      };
+    } else if (!shouldAutoRun) {
+      verification = { status: 'not_run', executed: false, errors: [] };
+    } else if (executionResult && executionResult.status === 'success') {
+      verification = { status: 'passed', executed: true, errors: [] };
+    } else {
+      const diagnostic = executionResult?.diagnostic_summary?.trim();
+      const flowError = executionResult?.flow_error?.trim();
+      verification = {
+        status: 'failed',
+        executed: true,
+        errors: [diagnostic || flowError || 'Execution failed'],
+      };
+    }
+
     return {
       success: true,
       created_count: createdNodes.length,
       created_nodes: createdNodes,
       created_connections: createdConnections,
+      validation,
+      verification,
       ...(executionResult ? { execution: executionResult } : {}),
     };
   },
