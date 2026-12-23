@@ -20,6 +20,7 @@ crate-type = ["lib"]
 [dependencies]
 # 业务逻辑引擎
 flow-engine = { path = "../flow-engine", default-features = false }
+async-trait = { workspace = true }
 
 # CLI 框架
 clap = { version = "4", features = ["derive"] }

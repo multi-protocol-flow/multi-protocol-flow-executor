@@ -2,6 +2,7 @@
 //!
 //! Flow engine command-line tool, invoked by the unified `main.rs` entry point.
 
+pub mod ai;
 pub mod config;
 pub mod debug_cmd;
 pub mod env;
@@ -351,13 +352,43 @@ pub enum Commands {
         #[command(subcommand)]
         command: McpCommands,
     },
-    /// Activate and analyze the current project or execute AI tasks in MPE GUI
+    /// Run the AI agent headlessly (or forward to the GUI with --gui)
     Ai {
         /// Prompt for the AI (e.g. "Analyze APIs and generate login flow")
         prompt: String,
         /// Target workspace directory (defaults to current working directory)
         #[arg(short, long)]
         workspace: Option<PathBuf>,
+        /// Flow file to load as the active flow (.mpf)
+        #[arg(short, long)]
+        flow: Option<PathBuf>,
+        /// Forward the prompt to the running MPE desktop app instead of running headless
+        #[arg(long)]
+        gui: bool,
+        /// OpenAI-compatible base URL (overrides env/config)
+        #[arg(long)]
+        base_url: Option<String>,
+        /// API key (overrides env/config)
+        #[arg(long)]
+        api_key: Option<String>,
+        /// Model name (overrides env/config)
+        #[arg(long)]
+        model: Option<String>,
+        /// Max agent iterations (5..=100, default 20)
+        #[arg(long)]
+        max_iterations: Option<u32>,
+        /// Fail unless flow verification passed
+        #[arg(long)]
+        require_verified: bool,
+        /// Auto-approve high-risk tools
+        #[arg(long)]
+        yes: bool,
+        /// JSON file with datasource connections ({ "connections": [...] })
+        #[arg(long)]
+        datasource_config: Option<PathBuf>,
+        /// Active environment name
+        #[arg(short = 'e', long = "env")]
+        env: Option<String>,
     },
     /// Open or mount workspace/flow directory in MPE GUI
     Open {
@@ -984,35 +1015,72 @@ async fn async_main() -> Result<(), CliError> {
                 Ok(())
             }
         }
-        Commands::Ai { prompt, workspace } => {
-            let target_ws = workspace.unwrap_or_else(|| PathBuf::from("."));
-            let abs_ws = std::fs::canonicalize(&target_ws).unwrap_or_else(|_| {
-                if target_ws.is_absolute() {
-                    target_ws.clone()
-                } else {
-                    std::env::current_dir()
-                        .map(|cwd| cwd.join(&target_ws))
-                        .unwrap_or(target_ws.clone())
-                }
-            });
-            let ws_str = abs_ws.to_string_lossy().to_string();
+        Commands::Ai {
+            prompt,
+            workspace,
+            flow,
+            gui,
+            base_url,
+            api_key,
+            model,
+            max_iterations,
+            require_verified,
+            yes,
+            datasource_config,
+            env,
+        } => {
+            if gui {
+                let target_ws = workspace.unwrap_or_else(|| PathBuf::from("."));
+                let abs_ws = std::fs::canonicalize(&target_ws).unwrap_or_else(|_| {
+                    if target_ws.is_absolute() {
+                        target_ws.clone()
+                    } else {
+                        std::env::current_dir()
+                            .map(|cwd| cwd.join(&target_ws))
+                            .unwrap_or(target_ws.clone())
+                    }
+                });
+                let ws_str = abs_ws.to_string_lossy().to_string();
 
-            if let Some(gui) = gui_bridge::find_running_gui().await {
-                gui_bridge::send_gui_command(
-                    &gui,
-                    "/ai",
-                    &serde_json::json!({ "workspace": ws_str, "prompt": prompt }),
-                )
-                .await?;
-                println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
-                Ok(())
-            } else {
+                if let Some(gui) = gui_bridge::find_running_gui().await {
+                    gui_bridge::send_gui_command(
+                        &gui,
+                        "/ai",
+                        &serde_json::json!({ "workspace": ws_str, "prompt": prompt }),
+                    )
+                    .await?;
+                    println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
+                    return Ok(());
+                }
                 println!(
                     "[MPE] No running GUI instance detected. Launching MPE desktop application..."
                 );
                 gui_bridge::launch_gui()?;
-                Ok(())
+                return Ok(());
             }
+            let (registry, plugin_manager) = build_shared_registry().await;
+            ai::execute(
+                &cli.format,
+                ai::AiArgs {
+                    prompt,
+                    workspace,
+                    flow,
+                    gui,
+                    base_url,
+                    api_key,
+                    model,
+                    max_iterations,
+                    require_verified,
+                    yes,
+                    datasource_config,
+                    env,
+                },
+                registry,
+                plugin_manager,
+                cancel_rx,
+                &exec_policy,
+            )
+            .await
         }
     }
 }
@@ -1021,7 +1089,6 @@ async fn async_main() -> Result<(), CliError> {
 /// > 默认数据目录 `plugins` > 兜底相对路径 `plugins`。
 ///
 /// `AppConfig` 解析失败时降级为旧的 env → 默认目录解析。
-#[cfg(feature = "plugin-manager")]
 fn plugins_dir() -> PathBuf {
     crate::cli::config::AppConfig::load()
         .map(|config| config.plugins_dir)

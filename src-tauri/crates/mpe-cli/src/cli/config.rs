@@ -35,6 +35,49 @@ struct ConfigFile {
     /// Server-related configuration
     #[serde(default)]
     server: ServerConfig,
+    /// AI provider configuration
+    #[serde(default)]
+    ai: AiFileConfig,
+}
+
+/// AI provider configuration from `[ai]` in config.toml
+#[derive(Debug, Default, Deserialize)]
+struct AiFileConfig {
+    /// Optional base URL
+    #[serde(default)]
+    base_url: Option<String>,
+    /// Optional API key
+    #[serde(default)]
+    api_key: Option<String>,
+    /// Optional model name
+    #[serde(default)]
+    model: Option<String>,
+    /// Optional sampling temperature
+    #[serde(default)]
+    temperature: Option<f32>,
+    /// Optional max output tokens
+    #[serde(default)]
+    max_tokens: Option<u32>,
+    /// Optional max agent iterations
+    #[serde(default)]
+    max_iterations: Option<u32>,
+}
+
+/// Resolved AI config for CLI / headless `mpe ai`
+#[derive(Debug, Clone, Default)]
+pub struct AiCliConfig {
+    /// Base URL (env `MPE_AI_BASE_URL` > config file)
+    pub base_url: Option<String>,
+    /// API key (env `MPE_AI_API_KEY` > config file)
+    pub api_key: Option<String>,
+    /// Model name (env `MPE_AI_MODEL` > config file)
+    pub model: Option<String>,
+    /// Sampling temperature (env `MPE_AI_TEMPERATURE` > config file)
+    pub temperature: Option<f32>,
+    /// Max output tokens (env `MPE_AI_MAX_TOKENS` > config file)
+    pub max_tokens: Option<u32>,
+    /// Max agent iterations (env `MPE_AI_MAX_ITERATIONS` > config file)
+    pub max_iterations: Option<u32>,
 }
 
 /// Plugin configuration from config file
@@ -89,9 +132,12 @@ pub struct AppConfig {
     /// Environments storage directory
     pub environments_dir: PathBuf,
     /// Plugin connection configuration
+    #[cfg(feature = "plugin-manager")]
     pub plugin_connection_config: flow_engine::ConnectionConfig,
     /// Default Ingress gateway port
     pub ingress_port: u16,
+    /// AI provider configuration
+    pub ai: AiCliConfig,
 }
 
 impl AppConfig {
@@ -144,7 +190,9 @@ impl AppConfig {
                     .or_else(|_| Ok(PathBuf::from("plugins")))
             },
         )?;
+        #[cfg(feature = "plugin-manager")]
         let mut plugin_connection_config = flow_engine::ConnectionConfig::default();
+        #[cfg(feature = "plugin-manager")]
         if let Some(concurrency) = std::env::var("MPE_PLUGIN_MAX_CONCURRENCY")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
@@ -158,6 +206,7 @@ impl AppConfig {
         {
             plugin_connection_config.max_concurrent_requests = concurrency;
         }
+        #[cfg(feature = "plugin-manager")]
         if let Some(queue_cap) = std::env::var("MPE_PLUGIN_QUEUE_CAPACITY")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
@@ -184,13 +233,58 @@ impl AppConfig {
             })
             .unwrap_or(flow_engine::ingress::DEFAULT_GATEWAY_PORT);
 
+        let ai_file = config_file
+            .as_ref()
+            .map(|c| AiFileConfig {
+                base_url: c.ai.base_url.clone(),
+                api_key: c.ai.api_key.clone(),
+                model: c.ai.model.clone(),
+                temperature: c.ai.temperature,
+                max_tokens: c.ai.max_tokens,
+                max_iterations: c.ai.max_iterations,
+            })
+            .unwrap_or_default();
+        let env_string = |name: &str| -> Option<String> {
+            std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+        };
+        let env_f32 = |name: &str| -> Result<Option<f32>, String> {
+            match std::env::var(name) {
+                Ok(v) if !v.trim().is_empty() => v
+                    .trim()
+                    .parse::<f32>()
+                    .map(Some)
+                    .map_err(|e| format!("invalid {} value: {}", name, e)),
+                _ => Ok(None),
+            }
+        };
+        let env_u32 = |name: &str| -> Result<Option<u32>, String> {
+            match std::env::var(name) {
+                Ok(v) if !v.trim().is_empty() => v
+                    .trim()
+                    .parse::<u32>()
+                    .map(Some)
+                    .map_err(|e| format!("invalid {} value: {}", name, e)),
+                _ => Ok(None),
+            }
+        };
+        let ai = AiCliConfig {
+            base_url: env_string("MPE_AI_BASE_URL").or(ai_file.base_url),
+            api_key: env_string("MPE_AI_API_KEY").or(ai_file.api_key),
+            model: env_string("MPE_AI_MODEL").or(ai_file.model),
+            temperature: env_f32("MPE_AI_TEMPERATURE")?.or(ai_file.temperature),
+            max_tokens: env_u32("MPE_AI_MAX_TOKENS")?.or(ai_file.max_tokens),
+            max_iterations: env_u32("MPE_AI_MAX_ITERATIONS")?.or(ai_file.max_iterations),
+        };
+
         Ok(AppConfig {
             flows_dir,
             reports_dir,
             plugins_dir,
             environments_dir,
+            #[cfg(feature = "plugin-manager")]
             plugin_connection_config,
             ingress_port,
+            ai,
         })
     }
 
