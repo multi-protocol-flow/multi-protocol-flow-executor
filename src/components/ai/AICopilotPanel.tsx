@@ -54,10 +54,8 @@ export function AICopilotPanel() {
     activeExecutingToolCallId,
     pendingActions,
     isCopilotOpen,
-    panelWidth,
     isFloating,
     floatingPosition,
-    setPanelWidth,
     setFloating,
     setFloatingPosition,
     alwaysTrustHighRisk,
@@ -79,6 +77,9 @@ export function AICopilotPanel() {
   } = useAIStore();
   const { aiProviders, activeAiProviderId } = useSettingsStore();
   const openSettingsDialog = useUIStore((s) => s.openSettingsDialog);
+  // 停靠态宽度与右侧配置面板共享同一份宽度状态
+  const panelWidth = useUIStore((s) => s.configPanelWidth);
+  const setPanelWidth = useUIStore((s) => s.setConfigPanelWidth);
 
 
   // 历史会话下拉弹层状态
@@ -223,12 +224,11 @@ export function AICopilotPanel() {
     setIsResizing(true);
 
     const startX = e.clientX;
-    const startWidth = useAIStore.getState().panelWidth;
+    const startWidth = useUIStore.getState().configPanelWidth;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaX = startX - moveEvent.clientX;
-      const newWidth = Math.max(320, Math.min(750, startWidth + deltaX));
-      setPanelWidth(newWidth);
+      setPanelWidth(startWidth + deltaX);
     };
 
     const handleMouseUp = () => {
@@ -258,7 +258,7 @@ export function AICopilotPanel() {
         const deltaX = startX - moveEvent.clientX;
         if (deltaX > 15) {
           hasDetached = true;
-          const currentPanelWidth = useAIStore.getState().panelWidth;
+          const currentPanelWidth = useUIStore.getState().configPanelWidth;
           currentDragWidth = Math.max(360, currentPanelWidth);
           currentDragHeight = Math.max(450, window.innerHeight - 120);
           const initialX = Math.max(20, Math.min(window.innerWidth - currentDragWidth - 20, moveEvent.clientX - currentDragWidth / 2));

@@ -31,6 +31,7 @@ import {
 } from '@/components/reports';
 import { AICopilotPanel, AISpotlightDialog } from '@/components/ai';
 import { useAIStore } from '@/stores/ai';
+import { getMaxRightPanelWidth, clampRightPanelWidth, MIN_RIGHT_PANEL_WIDTH } from '@/stores/ui';
 import { useStressTestStore, selectIsStressTestRunning } from '@/stores/stressTest';
 import { ExecApprovalDialog } from '@/components/dialogs/ExecApprovalDialog';
 import { useUIStore, useDebugStore, selectIsDebugging, selectIsDebugDataReadOnly } from '@/stores';
@@ -355,8 +356,20 @@ export function MainLayout() {
       if (bottomContentRef.current) bottomContentRef.current.style.height = `${h}px`;
     },
   });
+  // 右侧面板宽度随视口更新上限；配置面板与停靠态 AI 抽屉共享同一个宽度值
+  const [maxRightWidth, setMaxRightWidth] = useState(() => getMaxRightPanelWidth());
+  useEffect(() => {
+    const handleWindowResize = () => {
+      setMaxRightWidth(getMaxRightPanelWidth());
+      const clamped = clampRightPanelWidth(configPanelWidth);
+      if (clamped !== configPanelWidth) setConfigPanelWidth(clamped);
+    };
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, [configPanelWidth, setConfigPanelWidth]);
+
   const rightDrag = usePanelDrag({
-    axis: 'horizontal', min: 250, max: 500,
+    axis: 'horizontal', min: MIN_RIGHT_PANEL_WIDTH, max: maxRightWidth,
     initialSize: configPanelWidth,
     onResize: setConfigPanelWidth,
     onLiveResize: (w) => {
