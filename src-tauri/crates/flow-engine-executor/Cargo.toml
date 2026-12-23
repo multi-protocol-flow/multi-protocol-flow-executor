@@ -50,7 +50,7 @@ serde_yml = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
-evalexpr = "11.0.0"
+evalexpr = "14.0.0"
 regex = { workspace = true }
 log = { workspace = true }
 jsonpath-rust = { workspace = true }
