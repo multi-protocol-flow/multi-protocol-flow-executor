@@ -38,7 +38,6 @@ import { AICompactedMessageCard } from './AICompactedMessageCard';
 import { AIMessageRow } from './AIMessageRow';
 import { AIAssistantTurnCard, groupMessagesIntoTurns } from './AIAssistantTurnCard';
 import { AICopilotInput } from './AICopilotInput';
-import { AIProviderSelect } from './AIProviderSelect';
 import { formatToolTitle } from '@/services/ai/toolTitleFormatter';
 import { getLL } from '@/i18n/i18n-lazy';
 
@@ -558,15 +557,6 @@ export function AICopilotPanel() {
                 </div>
               )}
             </div>
-
-            {effectiveWidth >= 400 && (
-              <AIProviderSelect
-                direction="down"
-                compact
-                disabled={isGenerating}
-                maxWidthClass="max-w-[105px]"
-              />
-            )}
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
