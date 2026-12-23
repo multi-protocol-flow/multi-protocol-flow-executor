@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   executionToolDefinitions,
   executionToolHandlers,
 } from '@/services/ai/tools/executionTools';
+import * as tauriService from '@/services/tauri';
 import { useFlowStore } from '@/stores/flow';
 import { useExecutionStore } from '@/stores/execution';
 import type { Flow, FlowExecutionReport } from '@/types';
@@ -13,12 +14,62 @@ describe('executionTools', () => {
     useExecutionStore.getState().reset();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('定义了完整的执行与调试工具，包含 diagnose_flow_errors', () => {
     const names = executionToolDefinitions.map((t) => t.function.name);
+    expect(names).toContain('validate_flow');
     expect(names).toContain('run_flow');
     expect(names).toContain('cancel_flow_execution');
     expect(names).toContain('get_last_execution_report');
     expect(names).toContain('diagnose_flow_errors');
+  });
+
+  describe('validate_flow & run_flow pre-validation', () => {
+    it('validate_flow: 无流程时抛出错误', async () => {
+      await expect(executionToolHandlers.validate_flow()).rejects.toThrow(
+        'No active flow to validate.',
+      );
+    });
+
+    it('validate_flow: 返回结构化的 valid/errors/warnings', async () => {
+      const flow: Flow = {
+        uuid: 'flow-validate',
+        name: 'Validate Flow',
+        nodes: [],
+        connections: [],
+      };
+      useFlowStore.getState().setFlow(flow);
+
+      const res = await executionToolHandlers.validate_flow();
+      expect(res).toEqual({ valid: true, errors: [], warnings: [] });
+    });
+
+    it('run_flow: 结构校验失败时返回 invalid 且不进入执行器', async () => {
+      const flow: Flow = {
+        uuid: 'flow-invalid',
+        name: 'Invalid Flow',
+        nodes: [],
+        connections: [],
+      };
+      useFlowStore.getState().setFlow(flow);
+      vi.spyOn(executionToolHandlers, 'validate_flow').mockResolvedValue({
+        valid: false,
+        errors: [{ code: 'E1', message: 'bad' }],
+        warnings: [],
+      });
+      const execSpy = vi.spyOn(tauriService, 'executeFlowWithChannel');
+
+      const res = await executionToolHandlers.run_flow();
+      expect(res.success).toBe(false);
+      expect(res.status).toBe('invalid');
+      expect(res.diagnostic_summary).toContain('[E1] bad');
+      expect(execSpy).not.toHaveBeenCalled();
+      expect(useExecutionStore.getState().isExecuting).toBe(false);
+      expect(useExecutionStore.getState().report).toBeNull();
+    });
   });
 
   describe('diagnose_flow_errors', () => {

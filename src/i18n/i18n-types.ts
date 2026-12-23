@@ -15507,6 +15507,10 @@ type RootTranslation = {
 			 */
 			list_flows: string
 			/**
+			 * 校​验​流​程
+			 */
+			validate_flow: string
+			/**
 			 * 执​行​流​程
 			 */
 			run_flow: string
@@ -31625,6 +31629,10 @@ export type TranslationFunctions = {
 			 * 流程列表
 			 */
 			list_flows: () => LocalizedString
+			/**
+			 * 校验流程
+			 */
+			validate_flow: () => LocalizedString
 			/**
 			 * 执行流程
 			 */

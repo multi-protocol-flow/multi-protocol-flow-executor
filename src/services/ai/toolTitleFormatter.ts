@@ -293,6 +293,7 @@ export function formatToolTitle(
     }
 
     case 'save_current_flow':
+    case 'validate_flow':
     case 'run_flow':
     case 'cancel_flow_execution': {
       const name =

@@ -7,13 +7,25 @@ import { useExecutionStore } from '@/stores/execution';
 import { useUIStore } from '@/stores/ui';
 import { useConsoleStore } from '@/stores/console';
 import { useWsStreamStore } from '@/stores/wsStream';
-import { executeFlowWithChannel } from '@/services/tauri';
+import { executeFlowWithChannel, validateFlow } from '@/services/tauri';
 import type { LogEvent } from '@/types/events';
 import type { ExecutionEvent } from '@/types/execution_event';
 import type { DebugEvent } from '@/types/debug';
 import type { AIToolDefinition } from '@/types/ai';
 
 export const executionToolDefinitions: AIToolDefinition[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'validate_flow',
+      description:
+        'Validate the currently active canvas flow structure and configuration on the backend without executing it. Returns valid, errors, and warnings. Call after modifying nodes or connections, and before execution.',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
   {
     type: 'function',
     function: {
@@ -68,6 +80,13 @@ export const executionToolDefinitions: AIToolDefinition[] = [
 ];
 
 export const executionToolHandlers = {
+  async validate_flow() {
+    const flow = useFlowStore.getState().flow;
+    if (!flow) throw new Error('No active flow to validate.');
+    const res = await validateFlow(flow);
+    return { valid: res.valid, errors: res.errors, warnings: res.warnings };
+  },
+
   async run_flow() {
     const flowState = useFlowStore.getState();
     const execStore = useExecutionStore.getState();
@@ -76,6 +95,23 @@ export const executionToolHandlers = {
     if (!currentFlow) {
       throw new Error('No active flow to execute.');
     }
+
+    const validation = await executionToolHandlers.validate_flow();
+    if (!validation.valid) {
+      return {
+        success: false,
+        status: 'invalid',
+        validation,
+        failed_nodes: [],
+        failed_node_reports: [],
+        diagnostic_summary:
+          'Flow validation failed:\n' +
+          validation.errors.map((e) => `[${e.code}] ${e.message}`).join('\n'),
+        error: validation.errors[0]?.message ?? 'Flow validation failed',
+        execution_time_ms: 0,
+      };
+    }
+
     if (execStore.isExecuting) {
       throw new Error('Flow is already executing.');
     }

@@ -147,6 +147,7 @@ const ALL_HANDLERS: Record<
       args as Parameters<typeof envAndSettingsToolHandlers.update_theme_or_locale>[0],
     ),
 
+  validate_flow: () => executionToolHandlers.validate_flow(),
   run_flow: () => executionToolHandlers.run_flow(),
   cancel_flow_execution: () => executionToolHandlers.cancel_flow_execution(),
   get_last_execution_report: () =>
