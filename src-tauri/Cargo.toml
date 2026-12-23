@@ -37,7 +37,7 @@ uuid = { version = "1.0", features = ["v4", "v5", "serde"] }
 chrono = "0.4"
 log = "0.4"
 regex = "1.10"
-thiserror = "1.0"
+thiserror = "2.0"
 anyhow = "1.0"
 base64 = "0.22"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
