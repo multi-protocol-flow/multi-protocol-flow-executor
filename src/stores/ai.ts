@@ -27,20 +27,9 @@ import {
   compactHistory as compactHistoryHost,
 } from '@/services/ai/hostAgent';
 
-const PANEL_WIDTH_KEY = 'mpe-ai-panel-width';
-const DEFAULT_PANEL_WIDTH = 380;
 const PANEL_FLOATING_KEY = 'mpe-ai-panel-floating';
 const PANEL_FLOATING_POS_KEY = 'mpe-ai-panel-floating-pos';
 const ALWAYS_TRUST_HIGH_RISK_KEY = 'mpe-ai-always-trust-high-risk';
-
-function getStoredPanelWidth(): number {
-  try {
-    const val = localStorage.getItem(PANEL_WIDTH_KEY);
-    return val ? Math.max(300, Math.min(700, Number(val))) : DEFAULT_PANEL_WIDTH;
-  } catch {
-    return DEFAULT_PANEL_WIDTH;
-  }
-}
 
 function getStoredFloating(): boolean {
   try {
@@ -97,8 +86,6 @@ export interface AIActions {
   setSpotlightOpen: (open: boolean) => void;
   /** 切换 Spotlight 悬浮窗 */
   toggleSpotlight: () => void;
-  /** 设置侧边栏宽度 */
-  setPanelWidth: (width: number) => void;
   /** 设置面板浮动状态 */
   setFloating: (floating: boolean) => void;
   /** 切换面板浮动/吸附状态 */
@@ -160,7 +147,6 @@ const initialState: AIState = {
   pendingActions: [],
   isCopilotOpen: false,
   isSpotlightOpen: false,
-  panelWidth: getStoredPanelWidth(),
   isFloating: getStoredFloating(),
   floatingPosition: getStoredFloatingPos(),
   alwaysTrustHighRisk: getStoredAlwaysTrustHighRisk(),
@@ -219,16 +205,6 @@ export const useAIStore = create<AIStore>((set, get) => {
 
   setSpotlightOpen: (open: boolean) => set({ isSpotlightOpen: open }),
   toggleSpotlight: () => set((s) => ({ isSpotlightOpen: !s.isSpotlightOpen })),
-
-  setPanelWidth: (width: number) => {
-    const clamped = Math.max(300, Math.min(700, width));
-    try {
-      localStorage.setItem(PANEL_WIDTH_KEY, String(clamped));
-    } catch {
-      // 忽略
-    }
-    set({ panelWidth: clamped });
-  },
 
   setFloating: (floating: boolean) => {
     try {

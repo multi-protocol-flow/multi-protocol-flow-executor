@@ -336,14 +336,51 @@ interface UIState {
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 400;
-const MIN_CONFIG_WIDTH = 250;
-const MAX_CONFIG_WIDTH = 500;
+/** 右侧面板（配置面板与停靠态 AI 抽屉共享）最小宽度 */
+export const MIN_RIGHT_PANEL_WIDTH = 250;
+/** 右侧面板宽屏最大宽度上限 */
+export const MAX_RIGHT_PANEL_WIDTH = 900;
+/** 右侧面板最多占视口的比例（避免挤占画布） */
+const RIGHT_PANEL_MAX_VIEWPORT_RATIO = 0.6;
+/** 小窗口下仍允许至少达到原右侧面板上限 */
+const MIN_MAX_RIGHT_PANEL_WIDTH = 500;
+const DEFAULT_RIGHT_PANEL_WIDTH = 380;
+const RIGHT_PANEL_WIDTH_KEY = 'mpe-right-panel-width';
+const LEGACY_AI_PANEL_WIDTH_KEY = 'mpe-ai-panel-width';
 const MIN_BOTTOM_PANEL_HEIGHT = 100;
 const MAX_BOTTOM_PANEL_HEIGHT = 2400;
 const MIN_LEFT_PANEL_HEIGHT = 100;
 const MAX_LEFT_PANEL_HEIGHT = 400;
 
 const TAB_DISPLAY_MODE_KEY = 'mpe_flow_tab_display_mode';
+
+/** 当前视口下右侧面板允许的最大宽度 */
+export function getMaxRightPanelWidth(): number {
+  if (typeof window === 'undefined') return MAX_RIGHT_PANEL_WIDTH;
+  const viewportCap = Math.floor(window.innerWidth * RIGHT_PANEL_MAX_VIEWPORT_RATIO);
+  return Math.max(
+    MIN_MAX_RIGHT_PANEL_WIDTH,
+    Math.min(MAX_RIGHT_PANEL_WIDTH, viewportCap)
+  );
+}
+
+/** 将右侧面板宽度限制在共享边界内 */
+export function clampRightPanelWidth(width: number): number {
+  return Math.max(MIN_RIGHT_PANEL_WIDTH, Math.min(getMaxRightPanelWidth(), width));
+}
+
+function loadRightPanelWidth(): number {
+  try {
+    const saved =
+      localStorage.getItem(RIGHT_PANEL_WIDTH_KEY) ??
+      localStorage.getItem(LEGACY_AI_PANEL_WIDTH_KEY);
+    if (!saved) return DEFAULT_RIGHT_PANEL_WIDTH;
+    const parsed = Number(saved);
+    return Number.isFinite(parsed) ? clampRightPanelWidth(parsed) : DEFAULT_RIGHT_PANEL_WIDTH;
+  } catch {
+    return DEFAULT_RIGHT_PANEL_WIDTH;
+  }
+}
 
 function loadTabDisplayMode(): FlowTabDisplayMode {
   try {
@@ -418,7 +455,7 @@ const initialState = {
     rowIndex: null,
   },
   sidebarWidth: 280,
-  configPanelWidth: 320,
+  configPanelWidth: loadRightPanelWidth(),
   bottomPanelHeight: 208,
   canvasZoom: 1,
       showMinimap: false,
@@ -614,10 +651,15 @@ export const useUIStore = create<UIState>((set, get) => ({
       sidebarWidth: Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)),
     }),
 
-  setConfigPanelWidth: (width) =>
-    set({
-      configPanelWidth: Math.max(MIN_CONFIG_WIDTH, Math.min(MAX_CONFIG_WIDTH, width)),
-    }),
+  setConfigPanelWidth: (width) => {
+    const clamped = clampRightPanelWidth(width);
+    try {
+      localStorage.setItem(RIGHT_PANEL_WIDTH_KEY, String(clamped));
+    } catch {
+      // 忽略
+    }
+    set({ configPanelWidth: clamped });
+  },
 
   setFlowTabDisplayMode: (flowTabDisplayMode) => {
     try {

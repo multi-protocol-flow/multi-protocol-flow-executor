@@ -238,8 +238,6 @@ export interface AIState {
   isCopilotOpen: boolean;
   /** Spotlight 悬浮窗是否展开 */
   isSpotlightOpen: boolean;
-  /** 侧边栏自定义宽度 (像素，默认 380) */
-  panelWidth: number;
   /** 面板是否处于浮动/脱离吸附状态 */
   isFloating: boolean;
   /** 浮动窗口坐标与尺寸 { x, y, width, height } */
