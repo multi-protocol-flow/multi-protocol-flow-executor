@@ -181,21 +181,26 @@ describe('MainLayout - 右侧面板拖拽功能', () => {
       expect(resizeHandle).toBeDefined();
     });
 
-    it('停靠态 AI 面板打开时自动收起右侧配置面板', () => {
+    it('停靠态 AI 面板打开时自动收起右侧配置面板且不同时渲染', () => {
       const setConfigPanelOpen = vi.fn();
       (useUIStore as unknown as ReturnType<typeof vi.fn>).mockImplementation((selector?: (state: unknown) => unknown) => {
         const state = { ...defaultUIState, setConfigPanelOpen };
         return selector ? selector(state) : state;
       });
       useAIStore.setState({ isCopilotOpen: false, isFloating: false });
-      render(<MainLayout />);
+      const { container } = render(<MainLayout />);
+      expect(container.querySelector('[data-testid="config-resize-handle"]')).toBeInTheDocument();
       act(() => {
         useAIStore.setState({ isCopilotOpen: true });
       });
       expect(setConfigPanelOpen).toHaveBeenCalledWith(false);
+      // 切换瞬间不再同时渲染配置面板与 AI 抽屉，避免抽屉从左侧闪入/跳动
+      expect(container.querySelector('[data-testid="config-resize-handle"]')).toBeNull();
+      expect(container.querySelectorAll('aside')).toHaveLength(2); // 左侧栏 + AI 抽屉
       act(() => {
         useAIStore.setState({ isCopilotOpen: false });
       });
+      expect(container.querySelector('[data-testid="config-resize-handle"]')).toBeInTheDocument();
     });
 
     it('右侧面板收起时隐藏拖拽 handle', () => {
