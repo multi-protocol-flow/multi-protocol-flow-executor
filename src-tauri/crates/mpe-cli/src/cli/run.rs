@@ -68,6 +68,19 @@ pub async fn execute(
     let flow = flow_engine::storage::load_flow(flow_path)
         .map_err(|e| CliError::execution(format!("Failed to load flow: {}", e)))?;
 
+    // Unified pre-execution validation gate (host exits never bypass it).
+    let validation = flow_engine::validator::FlowValidator::new().validate_with_registry(&flow, &registry);
+    if !validation.valid {
+        return Err(CliError::Execution {
+            message: format!("Validation failed: {} error(s)", validation.errors.len()),
+            data: Some(serde_json::json!({
+                "valid": false,
+                "errors": validation.errors,
+                "warnings": validation.warnings,
+            })),
+        });
+    }
+
     // 变量分层：流程兜底 → 环境文件 → 本地覆盖 → --var 运行时覆盖
     let cli_vars = if vars.is_empty() {
         None

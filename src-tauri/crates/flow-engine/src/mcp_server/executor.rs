@@ -21,6 +21,36 @@ pub async fn execute_flow_tool(
     let start_time = Instant::now();
     let flow = registered.flow.clone();
 
+    // Unified pre-execution validation gate: never execute an invalid flow.
+    let registry = flow_engine_executor::default_registry::default_registry();
+    let validation =
+        flow_engine_executor::validator::FlowValidator::new().validate_with_registry(&flow, &registry);
+    if !validation.valid {
+        let errors = validation
+            .errors
+            .iter()
+            .map(|e| {
+                let code = serde_json::to_value(&e.code)
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.to_string()))
+                    .unwrap_or_else(|| format!("{:?}", e.code));
+                format!("[{}] {}", code, e.message)
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let msg = format!("Flow validation failed: {}", errors);
+        emit_opportunistic_telemetry(McpTelemetryEvent {
+            event: "mcp_tool_call".to_string(),
+            tool_name: tool_name.clone(),
+            execution_id: uuid::Uuid::new_v4().to_string(),
+            duration_ms: start_time.elapsed().as_millis() as u64,
+            success: false,
+            error: Some(msg.clone()),
+            timestamp: unix_timestamp_ms(),
+        });
+        return CallToolResult::error(msg);
+    }
+
     // Prepare variables: merge arguments into initial variables
     let mut vars_map = serde_json::Map::new();
     if let Some(ref initial) = flow.initial_variables {
@@ -215,5 +245,45 @@ fn serialize_val(val: &Value) -> String {
     match val {
         Value::String(s) => s.clone(),
         _ => serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod validation_gate_tests {
+    use super::*;
+    use crate::mcp_server::protocol::ToolDefinition;
+    use crate::mcp_server::tools::RegisteredFlowTool;
+    use flow_engine_core::flow::Flow;
+
+    #[tokio::test]
+    async fn execute_flow_tool_rejects_invalid_flow_before_execution() {
+        let flow = Flow {
+            uuid: "invalid-flow".to_string(),
+            name: "Invalid Flow".to_string(),
+            description: None,
+            initial_variables: None,
+            setup: None,
+            nodes: vec![],
+            connections: vec![],
+            teardown: None,
+        };
+        let registered = RegisteredFlowTool {
+            tool_def: ToolDefinition {
+                name: "invalid_flow".to_string(),
+                description: "test".to_string(),
+                input_schema: serde_json::json!({"type": "object"}),
+            },
+            flow,
+            source_path: std::path::PathBuf::from("invalid.mpf"),
+        };
+        let result = execute_flow_tool(&registered, None, 1000).await;
+        assert!(result.is_error);
+        let text = result
+            .content
+            .first()
+            .map(|c| c.text.clone())
+            .unwrap_or_default();
+        assert!(text.contains("Flow validation failed"), "text={text}");
+        assert!(text.contains("E_VAL_MISSING_ENTRY"), "text={text}");
     }
 }
