@@ -1,5 +1,7 @@
 # UX 优化路线图 — P3：创新差异化 (Future Priority)
 
+> 状态说明：AI 部分已落地。当前实现与四入口职责以 [`docs/ai-architecture.md`](./ai-architecture.md) 为准（本文保留历史路线图供追溯）。
+
 > P0-P2 完成后，产品已经达到专业工具水准。P3 聚焦于 AI 能力、性能极致化、生态集成，形成竞争壁垒。
 
 ---

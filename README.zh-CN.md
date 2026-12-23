@@ -40,6 +40,13 @@
 - 💾 设置自动持久化保存
 - 📂 支持选择目录和打开目录功能
 
+### AI 助手与 `mpe ai`
+- 🤖 **Copilot（GUI）**：自然语言编排流程、验证闭环（`verification.status === 'passed'`）、审批确认卡、`ask_user`、工作区感知
+- 🖥️ **无头 `mpe ai`**：`mpe ai "<指令>" [--flow <文件>]` 默认无头执行宿主 ReAct 智能体（`--gui` 转发到桌面应用）。Provider 配置优先级：命令行参数 > `MPE_AI_BASE_URL` / `MPE_AI_API_KEY` / `MPE_AI_MODEL` > `config.toml [ai]`；CI 可用 `--require-verified`、`--yes`、`--datasource-config`
+- 🧩 **运行期节点**：`agent:react`、`llm:*` 插件负责流程内的 AI 步骤
+- 🔌 **MCP**：宿主 MCP Server 将流程暴露为工具（执行前统一校验）；MCP 插件/工具负责对内对外互操作
+- 唯一宿主运行时（Rust `flow-engine-ai`）同时驱动 GUI 与 CLI，详见 [`docs/ai-architecture.md`](./docs/ai-architecture.md) 与 [`docs/agent-plugin.md`](./docs/agent-plugin.md)
+
 ## 🏗️ 架构概览
 
 ```

@@ -40,6 +40,13 @@ A workflow orchestration and execution engine with a visual editor and a scripta
 - 💾 Settings persisted automatically
 - 📂 Directory picker and reveal-in-file-manager
 
+### AI Copilot & `mpe ai`
+- 🤖 **Copilot (GUI)**: natural-language flow authoring, validation loop (`verification.status === 'passed'`), approval cards, `ask_user`, workspace awareness
+- 🖥️ **Headless `mpe ai`**: `mpe ai "<prompt>" [--flow <file>]` runs the host-side ReAct agent without a GUI (`--gui` forwards to the desktop app). Provider config: CLI flags > `MPE_AI_BASE_URL` / `MPE_AI_API_KEY` / `MPE_AI_MODEL` > `config.toml [ai]`; CI flags include `--require-verified`, `--yes`, `--datasource-config`
+- 🧩 **Runtime nodes**: `agent:react` and `llm:*` plugins cover in-flow AI steps
+- 🔌 **MCP**: host MCP server exposes flows as tools (validated before execution); MCP plugins/tools cover client interoperability
+- Single Rust runtime (`flow-engine-ai`) drives both GUI and CLI — see [`docs/ai-architecture.md`](./docs/ai-architecture.md) and [`docs/agent-plugin.md`](./docs/agent-plugin.md)
+
 ## 🏗️ Architecture
 
 ```

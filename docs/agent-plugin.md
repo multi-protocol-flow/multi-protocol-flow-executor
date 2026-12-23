@@ -1,10 +1,10 @@
 # Agent 智能体插件设计与技术规范文档
 
-> **Status:** 规范设计（Normative Spec / M1）
+> **Status:** Implemented (M1)
 > **范围:** 基于 `mpe-plugin-sdk` 的通用 Agent 智能体插件（`plugins/agent/`），以 Sidecar 插件形式提供 ReAct 范式自主决策节点 `agent:react`
 > **关联文档:** `docs/plugin-architecture.md`（插件架构）、`docs/plugin-protocol.md`（Wire 规范）、`docs/plugin-sdk.md`（SDK 指南）、`docs/grpc-plugin.md`（插件参考实现）
 > **仓库位置:** `plugins/agent/`（独立 workspace、独立 `Cargo.lock`；插件自带 React 前端 `plugins/agent/frontend/`）
-> **SDK 依赖:** `mpe-plugin-sdk`（扩展支持 `host.call_tool` 双向 RPC 调用）
+> **SDK 依赖:** `mpe-plugin-sdk`（宿主通过 `flow-engine-executor` 的 ToolBridge HTTP 回调执行节点工具）
 
 ---
 
@@ -43,120 +43,60 @@ Agent 插件本身不绑定任何特定协议。得益于 MPE 宿主统一的节
 
 ---
 
-## 1. 双向调度通信规范 (Bidirectional RPC Specification)
+## 1. 工具回传协议：宿主 ToolBridge HTTP (Actual Wire Protocol)
+
+> 实现位置：宿主 `src-tauri/crates/flow-engine-executor/src/tool_bridge.rs`；插件侧 `plugins/agent/src/nodes/react.rs`。
+> 实际协议**不是** JSON-RPC `host.call_tool`：宿主在流程执行时为每个 execution 起一个带鉴权的本地回环 HTTP 服务，并把句柄通过执行上下文 provider `tool_bridge { url, token }` 注入（`context.set_provider("tool_bridge", ...)`；插件优先从 `ctx.providers()["tool_bridge"]` 读取，仅以 config/env 作为兜底）。
 
 ### 1.1 架构拓扑
-Agent 插件运行在独立的 Sidecar 进程中，通过基于标准输入输出 (`stdio`) 的 JSON-RPC 2.0 协议与 MPE 宿主进程通信。为了实现 Agent 动态驱动宿主执行工具的能力，通信模型从单向请求扩展为**双向 RPC 交互模型**：
-
 ```
-MPE 宿主进程 (flow-engine-plugin / executor)                  Agent 插件进程 (mpe-plugin-agent)
-┌─────────────────────────────────────────┐                  ┌─────────────────────────────────────────┐
-│ FlowExecutor                            │                  │ AgentReActExecutor                      │
-│ ┌─────────────────────────────────────┐ │                  │ ┌─────────────────────────────────────┐ │
-│ │ 1. execute_flow 调度到 agent:react  │ │                  │ │ 2. 组装 Prompt / Tools              │ │
-│ └──────────────────┬──────────────────┘ │                  │ │ 3. 调用 LLM API (OpenAI/Claude/...)  │ │
-│                    │                    │   JSON-RPC 2.0   │ │ 4. LLM 产出 ToolCall                │ │
-│                    ▼                    │   Method:        │ └──────────────────┬──────────────────┘ │
-│ flow-engine-plugin::SidecarCaller       │   "execute"      │                    │                    │
-│ ┌─────────────────────────────────────┐ │─────────────────►│                    │                    │
-│ │ 发送 execute 请求，阻塞等待最终结果 │ │                  │                    │                    │
-│ └──────────────────▲──────────────────┘ │                  │                    │                    │
-│                    │                    │   JSON-RPC 2.0   │                    ▼                    │
-│                    │ 拦截 incoming      │   Method:        │ mpe_plugin_sdk::HostClient              │
-│                    │ host.call_tool 请求│   "host.call_tool"┌─────────────────────────────────────┐ │
-│                    │                    │◄─────────────────┤ 5. 发起 host.call_tool 请求           │ │
-│                    ▼                    │                  │    (阻塞等待宿主返回工具执行结果)       │ │
-│ FlowExecutor::execute_single_node       │                  └──────────────────▲──────────────────┘ │
-│ ┌─────────────────────────────────────┐ │                  │                    │                    │
-│ │ 6. 提取 ExecutionContext 连接池      │ │   JSON-RPC 2.0   │                    │                    │
-│ │ 7. 派发执行对应协议节点 (DB/Redis/gRPC)│ │   Response     │                    │                    │
-│ │ 8. 捕获 Raw Output / Error          │ │─────────────────►│ 9. 接收工具执行结果, 注入对话上下文    │ │
-│ └─────────────────────────────────────┘ │                  │ 10. LLM 下一轮迭代 / 收敛产出最终结论   │ │
-│                                         │                  └──────────────────┬──────────────────┘ │
-│                                         │   JSON-RPC 2.0                      │                    │
-│                                         │   Response                          ▼                    │
-│                                         │◄─────────────────────────────────────────────────────────┘
-│ 11. 接收最终执行报告并向后路由连线       │
-└─────────────────────────────────────────┘
+MPE 宿主进程 (flow-engine-executor)                    Agent 插件进程 (agent:react)
+┌─────────────────────────────────────────────┐       ┌─────────────────────────────────────────────┐
+│ FlowExecutor 启动 ToolBridgeServer          │       │ AgentReActExecutor                          │
+│ (127.0.0.1:0, 每 execution 注册 context)    │       │ 1. 组装 Prompt / Tools                      │
+│                                             │       │ 2. 调用 OpenAI 兼容 LLM                     │
+│   execute(state) 注入:                      │       │ 3. 模型产出 tool_call                       │
+│   tool_bridge: { url, token }               │──────►│                                             │
+│                                             │       │ 4. POST {url}/tool/execute                  │
+│                                             │       │    Header: x-mpe-bridge-token: <token>      │
+│  POST /tool/execute                         │◄──────┤    Body: ToolExecuteRequest                 │
+│  ├─ 校验 token                              │       │                                             │
+│  ├─ 按 execution_id 查找 ExecutionContext   │       │ 5. 解析 ToolExecuteResponse                 │
+│  ├─ 用 execute_single_node 执行目标节点     │──────►│ 6. 结果写回对话，进入下一轮 ReAct           │
+│  └─ 返回 ToolExecuteResponse                │       │                                             │
+└─────────────────────────────────────────────┘       └─────────────────────────────────────────────┘
 ```
 
-### 1.2 `host.call_tool` Wire 协议规范
-当 Agent 在思考循环中决定调用工具时，通过 `stdio` 向上游宿主发送一个标准的 JSON-RPC 2.0 请求（方法名为 `host.call_tool`）。
-
-#### 1.2.1 Request 契约 (Plugin ➔ Host)
-```json
-{
-  "jsonrpc": "2.0",
-  "id": "call-tool-9b7e41ac-001",
-  "method": "host.call_tool",
-  "params": {
-    "execution_id": "exec-20260824-001928-a8f2",
-    "tool_id": "query_order_db",
-    "node_type": "db:query",
-    "config": {
-      "connection_uuid": "conn-mysql-prod-01",
-      "sql": "SELECT order_id, user_id, status, amount FROM t_orders WHERE status = 'PENDING' LIMIT 5;",
-      "timeout_ms": 5000
-    }
+### 1.2 Request / Response 契约 (Rust: `tool_bridge.rs`)
+- 鉴权头：`BRIDGE_TOKEN_HEADER = "x-mpe-bridge-token"`。
+- 路由：`POST /tool/execute`；最大请求体 16 MiB。
+- 请求 `ToolExecuteRequest`：
+  ```json
+  {
+    "execution_id": "exec-uuid",
+    "node_type": "http:request",
+    "config": { "method": "get", "url": "https://api.example.com" }
   }
-}
-```
-
-**字段规范：**
-- `execution_id` (`string`, 必填): 当前流程执行的唯一生命周期实例 ID，确保与宿主及其他插件的有状态连接池（如 DB 事务、Redis 连接、gRPC Session）严格对齐。
-- `tool_id` (`string`, 必填): 工具在 Agent 配置中的唯一标识名称。
-- `node_type` (`string`, 必填): 目标工具映射的 MPE 节点类型（如 `db:query`, `redis:cmd`, `http:request`, `grpc:call`）。
-- `config` (`object`, 必填): 目标节点执行所需的完整配置对象（由固定预设参数与大模型动态入参合并生成）。
-
-#### 1.2.2 Success Response 契约 (Host ➔ Plugin)
-```json
-{
-  "jsonrpc": "2.0",
-  "id": "call-tool-9b7e41ac-001",
-  "result": {
+  ```
+- 响应 `ToolExecuteResponse`：
+  ```json
+  {
     "success": true,
     "duration_ms": 42,
-    "output": {
-      "rows": [
-        { "order_id": "ORD-1001", "user_id": 9527, "status": "PENDING", "amount": 199.50 },
-        { "order_id": "ORD-1002", "user_id": 9528, "status": "PENDING", "amount": 88.00 }
-      ],
-      "rows_affected": 2
-    },
-    "raw_response": "{\"rows\":[{\"order_id\":\"ORD-1001\",\"user_id\":9527,\"status\":\"PENDING\",\"amount\":199.50},{\"order_id\":\"ORD-1002\",\"user_id\":9528,\"status\":\"PENDING\",\"amount\":88.00}],\"rows_affected\":2}"
+    "output": { "status": 200, "body": "..." },
+    "raw_response": "{\"status\":200}"
   }
-}
-```
+  ```
+  失败时 `success: false`，`error_message` 携带底层错误，`raw_response` 供 Agent 自我修复推理。
+- 执行上下文由宿主按 `execution_id` 注册/注销（`register_context` /
+  `unregister_context`），插件只负责把 node config 打包发出。
 
-#### 1.2.3 Error Response 契约 (Host ➔ Plugin)
-当底层工具执行失败（如网络超时、SQL 语法错误、认证失败、连接断开）时，宿主返回业务执行错误结果（注意：使用 JSON-RPC 成功包裹业务失败，以便 Agent 获取详细错误上下文并启动自我修复）：
-```json
-{
-  "jsonrpc": "2.0",
-  "id": "call-tool-9b7e41ac-001",
-  "result": {
-    "success": false,
-    "duration_ms": 1250,
-    "error": {
-      "code": "DB_QUERY_FAILED",
-      "message": "Table 'order_center.t_order' doesn't exist",
-      "detail": "Error 1146 (42S02): Table 'order_center.t_order' doesn't exist. Did you mean 't_orders'?"
-    },
-    "raw_response": "{\"code\":\"DB_QUERY_FAILED\",\"message\":\"Table 'order_center.t_order' doesn't exist\"}"
-  }
-}
-```
-
-### 1.3 宿主拦截机制与上下文共享
-1. **Sidecar 通信泵拦截：** 宿主 `flow-engine-plugin` 在向 Sidecar 发出 `execute` 并等待响应时，其 Stdio 读取循环具备**双向请求分发器（Demuxer）**。
-   - 读取到的帧若包含 `method: "host.call_tool"` 且包含 `id`，立即判定为插件发起的逆向 RPC 请求。
-   - 宿主从请求中提取 `execution_id`，定位当前执行上下文 `ExecutionContext`。
-2. **连接池穿透与状态共享：**
-   - 宿主直接使用该 `ExecutionContext` 调度 `FlowExecutor::execute_single_node(node_type, config)`。
-   - 如果目标节点是插件节点（如 `db:query` 调用 `mpe-plugin-db`），`mpe-plugin-db` 依据传入的相同 `execution_id` 直接从其内存池获取已有连接（例如前序 `db:connect` 或 `db:begin` 建立的连接/事务），实现跨插件、无缝的状态共享。
-3. **响应回路：** 宿主执行完成后，将节点执行的 `NodeExecutionOutput` 序列化为 JSON-RPC 响应，写回 Agent 插件的标准输入。
-
----
+### 1.3 入口职责边界
+Copilot（GUI 编辑期）、`mpe ai`（无头编辑期）、`agent:react`/`llm:*`（运行期节点）与
+MCP server/client（对外/对内互操作）的职责与验证契约见
+[`docs/ai-architecture.md`](./ai-architecture.md)。宿主 AI 循环在
+`flow-engine-ai` 单点实现；`agent:react` 插件保留独立节点内循环，通过上面的
+ToolBridge 回调宿主执行真实节点工具。
 
 ## 2. 工具抽象与参数切分模型 (Tool Abstraction & Parameter Schema)
 
@@ -279,7 +219,7 @@ Agent 插件根据每个 Tool 的定义与动态暴露字段，自动编译生�
                               │                       │                                │
                               ▼                       ▼ [检查通过]                     │
               ┌────────────────────────┐  ┌────────────────────────┐                   │
-              │     8. 执行成功结束    │  │   7. 发起 host.call_tool│                   │
+              │     8. 执行成功结束    │  │       7. POST /tool/execute         │                   │
               │   路由到 'true' 输出端口│  │   派发执行宿主协议节点 │                   │
               └────────────────────────┘  └───────────┬────────────┘                   │
                                                       │                                │
@@ -319,7 +259,7 @@ Agent 插件根据每个 Tool 的定义与动态暴露字段，自动编译生�
 ### 3.3 安全护栏与收敛控制 (Guardrails)
 为保障生产系统稳定性，Agent 运行时内置三重硬核安全护栏：
 - **最大迭代轮次 (`max_iterations`)：** 默认 10 轮。当超出阈值仍未收敛，状态机强制终止，将已有思维链与未完成原因输出，并路由至 `false` 端口。
-- **全局只读模式 (`read_only_mode`)：** 开启后，插件在派发 `host.call_tool` 前进行静态语法与意图审计。
+- **全局只读模式 (`read_only_mode`)：** 开启后，插件在调用 ToolBridge 派发工具前进行静态语法与意图审计。
   - SQL 工具：拦截 `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE` 等关键字。
   - Redis 工具：仅允许 `GET`, `HGET`, `MGET`, `SCAN`, `KEYS` 等只读命令。
   - HTTP 工具：拦截 `POST`, `PUT`, `DELETE`, `PATCH` 请求。
@@ -340,78 +280,27 @@ Agent 插件根据每个 Tool 的定义与动态暴露字段，自动编译生�
 
 ### 4.2 节点配置结构 (Rust / TypeScript)
 
-#### 4.2.1 Rust 结构体定义
-```rust
-use serde::{Deserialize, Serialize};
+#### 4.2.1 节点配置字段（与 `plugins/agent/src/lib.rs`、`src/types.rs` 一致）
+`AgentReactConfig` 实际字段：
+- `provider_uuid: Option<String>`
+- `override_model: Option<String>` / `override_timeout_ms: Option<u64>`
+- `provider: { base_url, api_key, model, timeout_ms, custom_headers? }`
+- `system_prompt: String` / `user_prompt: String`
+- `tools: Vec<AgentToolDefinition>`（`tool_type`: `"linked_node" | "standalone_action" | "subflow"`，含 `target_node_type`、`target_node_id?`、`fixed_config`、`dynamic_schema`、`require_confirmation`）
+- `max_iterations: u32`（默认 10）
+- `max_tool_calls_per_round: u32`（默认 5）
+- `temperature: f32`（默认 0.2）
+- `timeout_secs: u64`（默认 120）
+- `read_only_mode: bool`
+- `stream: bool`（默认 true）
+- `enable_ask_human: bool`（默认 true）
+- `step_by_step: bool`
+- `interaction_timeout_secs: u64`（默认 60）
+- 可选扩展：`mock_human_response`、`structured_output_enabled`、`structured_output_schema`、`export_variables`
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AgentReactConfig {
-    /// LLM 基础配置
-    pub llm: LlmConfig,
-    
-    /// 系统提示词 (System Prompt)，支持 {{variables}} 插值
-    pub system_prompt: String,
-    
-    /// 用户目标提示词 (User Goal Prompt)，支持 {{steps.x.output}} 插值
-    pub user_prompt: String,
-    
-    /// 注册给 Agent 的工具列表
-    pub tools: Vec<AgentToolDefinition>,
-    
-    /// 最大思考迭代轮数 (默认: 10)
-    #[serde(default = "default_max_iterations")]
-    pub max_iterations: u32,
-    
-    /// 模型采样温度 (0.0 ~ 2.0)
-    #[serde(default = "default_temperature")]
-    pub temperature: f32,
-    
-    /// 全局硬超时时间 (秒)
-    #[serde(default = "default_timeout_secs")]
-    pub timeout_secs: u64,
-    
-    /// 是否开启只读安全保护模式
-    #[serde(default = "default_false")]
-    pub read_only_mode: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LlmConfig {
-    /// 提供商类型: "openai" | "anthropic" | "deepseek" | "ollama" | "custom"
-    pub provider: String,
-    /// 模型名称: "gpt-4o", "deepseek-chat", "claude-3-5-sonnet", etc.
-    pub model: String,
-    /// API 密钥 (支持 {{env.OPENAI_API_KEY}})
-    pub api_key: String,
-    /// API 基础端点 (如 "https://api.deepseek.com/v1")
-    pub base_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AgentToolDefinition {
-    /// 工具唯一标识名
-    pub id: String,
-    /// 工具呈现名称
-    pub name: String,
-    /// 给大模型的工具能力描述
-    pub description: String,
-    /// 工具类型: "linked_node" | "standalone_action" | "subflow"
-    pub tool_type: String,
-    /// 目标节点类型 (如 "db:query", "redis:cmd", "http:request")
-    pub target_node_type: String,
-    /// 绑定的画布节点 ID (当 tool_type 为 "linked_node" 时必填)
-    pub target_node_id: Option<String>,
-    /// 人类预设固定配置
-    pub fixed_config: serde_json::Value,
-    /// 暴露给 LLM 动态填写的入参 Schema
-    pub dynamic_schema: serde_json::Value,
-}
-
-fn default_max_iterations() -> u32 { 10 }
-fn default_temperature() -> f32 { 0.2 }
-fn default_timeout_secs() -> u64 { 120 }
-fn default_false() -> bool { false }
-```
+宿主注入的 `tool_bridge` 句柄（`{ "url": "...", "token": "..." }`）不是用户配置字段，
+执行时由 `flow-engine-executor` 作为执行上下文 provider（`tool_bridge`）注入，插件优先从
+`ctx.providers()["tool_bridge"]` 读取。
 
 #### 4.2.2 输出结果结构体 (Output & Report Payload)
 ```rust
@@ -649,12 +538,9 @@ async fn test_agent_self_correction_flow() {
 
 ---
 
-## 7. 总结与后续实施路线图
+## 7. 与宿主 AI 运行时的关系
 
-| 阶段 | 核心任务 | 交付物 |
-|---|---|---|
-| **Phase 1: SDK 扩展** | `mpe-plugin-sdk` 增加 `host.call_tool` 请求派发与反向 RPC 通道支持 | `mpe-plugin-sdk` v0.3.0 |
-| **Phase 2: 宿主拦截器** | `flow-engine-plugin` 实现 `host.call_tool` 拦截与 `FlowExecutor` 节点调度 | 宿主双向调度能力 |
-| **Phase 3: Agent 核心引擎** | `plugins/agent/` 实现 ReAct 状态机、LLM 流式调用、自我修复与安全护栏 | `mpe_plugin_agent` 二进制 |
-| **Phase 4: 前端交互** | `plugins/agent/frontend/` 实现配置面板与 Thinking Timeline Viewer | `panel.html` / `viewer.html` |
-| **Phase 5: CLI & 端到端集成** | CLI 树状进度打印、Mock LLM 验证全协议工具调度与自我修复 | 完整回归测试套件 |
+`agent:react` 与 `llm:*` 是**运行期节点**（插件独立仓库），不是桌面 Copilot。
+宿主侧的 Copilot 与 `mpe ai` 共用 `flow-engine-ai` 的单一 ReAct 循环和工具目录；
+四个 AI 入口的职责、验证契约与扩展规则见
+[`docs/ai-architecture.md`](./ai-architecture.md)。
