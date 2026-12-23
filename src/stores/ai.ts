@@ -8,25 +8,18 @@ import type {
   AIMessage,
   AISession,
   AIWorkspaceContext,
-  AIToolCall,
-  AIPendingAction,
 } from '@/types/ai';
 import { getLL } from '@/i18n/i18n-lazy';
 import { toast } from 'sonner';
 import { useSettingsStore } from './settings';
 import { aiSessionStorage } from '@/services/storage/aiSessionStorage';
-import {
-  streamChatCompletion,
-  sanitizeChatMessages,
-  type ChatCompletionResult,
-} from '@/services/ai/openaiClient';
+import { streamChatCompletion } from '@/services/ai/openaiClient';
 import {
   buildSystemPrompt,
   buildActiveStateSummary,
   buildCompactionSystemPrompt,
   buildCompactionUserPrompt,
   estimateTokens,
-  pruneMessagesForSending,
 } from '@/services/ai/contextBuilder';
 import { executeSlashCommand } from '@/services/ai/slashCommands';
 import {
@@ -35,6 +28,11 @@ import {
   createPendingAction,
   dispatchToolCall,
 } from '@/services/ai/toolDispatcher';
+import {
+  startAgentLoop,
+  type AgentLoopHandle,
+  type PendingResolution,
+} from '@/services/ai/agentLoop';
 
 const PANEL_WIDTH_KEY = 'mpe-ai-panel-width';
 const DEFAULT_PANEL_WIDTH = 380;
@@ -95,15 +93,8 @@ function getStoredAlwaysTrustHighRisk(): boolean {
 }
 
 
-// 用于控制整个会话任务生命周期的 AbortController (用户显式点击"停止生成"时触发)
-let sessionAbortController: AbortController | null = null;
+let activeLoop: AgentLoopHandle | null = null;
 
-// 用于控制当前单次 LLM streamChatCompletion 调用的 AbortController (中途插话纠偏时可中止单轮并进入下一轮)
-let currentIterationAbortController: AbortController | null = null;
-interface PendingResolution {
-  approved: boolean;
-  userResponse?: string;
-}
 // 用于挂起等待用户确认高风险操作或提供交互输入的 Promise 回调映射
 const pendingResolvers = new Map<string, (res: PendingResolution) => void>();
 
@@ -647,14 +638,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   stopGeneration: () => {
-    if (sessionAbortController) {
-      sessionAbortController.abort();
-      sessionAbortController = null;
-    }
-    if (currentIterationAbortController) {
-      currentIterationAbortController.abort();
-      currentIterationAbortController = null;
-    }
+    activeLoop?.stop();
     for (const resolver of pendingResolvers.values()) {
       resolver({ approved: false });
     }
@@ -766,10 +750,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
     }
 
     // 中断当前正在思考或流式输出的单轮，让 ReAct 循环带着新纠偏指令进入下一轮
-    if (currentIterationAbortController) {
-      currentIterationAbortController.abort();
-      currentIterationAbortController = null;
-    }
+    activeLoop?.abortIteration();
   },
 
   resolvePendingAction: async (actionId: string, approved: boolean, trustAll = false, userResponse?: string) => {
@@ -841,7 +822,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
       get().agentStatus === 'executing_tools' ||
       get().agentStatus === 'waiting_confirmation';
     // 若当前 Agent 正在生成中，直接转入中途插话纠偏逻辑，不重置对话与上下文！
-    if (isGenerating && (!sessionAbortController || !sessionAbortController.signal.aborted)) {
+    if (isGenerating && (!activeLoop || !activeLoop.signal.aborted)) {
       // 特别检查：如果当前正处于人工交互 (ask_user) 等待状态，
       // 用户在底部主输入框中输入内容往往是直接回复该问题，优先作为交互回答提交，避免产生多余纠偏消息与状态不匹配！
       const pendingUserInput = get().pendingActions.find(
@@ -894,9 +875,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
     get().stopGeneration();
 
-    sessionAbortController = new AbortController();
-    const sessionSignal = sessionAbortController.signal;
-
     // 1. 添加 User 消息
     const userMessage: AIMessage = {
       id: `msg_${Date.now()}_user`,
@@ -948,403 +926,48 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
     await persistCurrentSession();
 
-    const tools = getAllAIToolDefinitions();
-    const maxIterations = Math.max(5, Math.min(100, settings.aiMaxIterations ?? 20));
-    let iteration = 0;
-    let naturallyFinished = false;
-
+    const loop = startAgentLoop({
+      provider: activeProvider,
+      tools: getAllAIToolDefinitions(),
+      maxIterations: Math.max(5, Math.min(100, settings.aiMaxIterations ?? 20)),
+      callModel: (req) =>
+        streamChatCompletion(
+          req.provider,
+          req.messages,
+          req.tools,
+          req.callbacks,
+          req.signal,
+        ),
+      buildSystemPromptText: () =>
+        `${buildSystemPrompt(settings.aiCustomSystemPrompt)}\n\n${buildActiveStateSummary()}`,
+      getSteerPrefix: () => getLL().ai.copilot.steer_prefix(),
+      getMessages: () => get().messages,
+      updateMessages: (updater) =>
+        set((s) => ({ messages: updater(s.messages) })),
+      setAgentStatus: (status) => set({ agentStatus: status }),
+      setActiveStreamingMessageId: (id) =>
+        set({ activeStreamingMessageId: id }),
+      setActiveExecutingToolCallId: (id) =>
+        set({ activeExecutingToolCallId: id }),
+      persistSession: persistCurrentSession,
+      isAlwaysTrustHighRisk: () => get().alwaysTrustHighRisk,
+      createPendingAction,
+      addPendingAction: (action) =>
+        set((s) => ({ pendingActions: [...s.pendingActions, action] })),
+      awaitResolution: (action) =>
+        new Promise((resolve) => {
+          pendingResolvers.set(action.id, resolve);
+        }),
+      isHighRiskTool,
+      dispatchToolCall,
+      iterationLimitText: (count) =>
+        getLL().ai.copilot.iteration_limit_reached({ count }),
+    });
+    activeLoop = loop;
     try {
-      while (iteration < maxIterations) {
-        if (sessionSignal.aborted) break;
-        iteration++;
-
-        currentIterationAbortController = new AbortController();
-        const iterationSignal = currentIterationAbortController.signal;
-
-        // 构建最新的全局 System Prompt + 运行时动态快照
-        const systemPromptText = `${buildSystemPrompt(settings.aiCustomSystemPrompt)}\n\n${buildActiveStateSummary()}`;
-        const systemMessage: AIMessage = {
-          id: `sys_${Date.now()}`,
-          role: 'system',
-          content: systemPromptText,
-          timestamp: Date.now(),
-        };
-
-        const currentHistory = get().messages;
-        const steerPrefix = getLL().ai.copilot.steer_prefix();
-        const formattedHistory: AIMessage[] = pruneMessagesForSending(
-          currentHistory,
-          steerPrefix,
-        );
-        const messagesToSend: AIMessage[] = sanitizeChatMessages([systemMessage, ...formattedHistory]);
-
-        // 占位 Assistant 消息
-        const assistantMsgId = `msg_${Date.now()}_assistant_${iteration}`;
-        const placeholderAssistantMsg: AIMessage = {
-          id: assistantMsgId,
-          role: 'assistant',
-          content: '',
-          status: 'streaming',
-          timestamp: Date.now(),
-        };
-
-        set((s) => ({
-          messages: [...s.messages, placeholderAssistantMsg],
-          activeStreamingMessageId: assistantMsgId,
-          agentStatus: 'thinking',
-        }));
-
-        let result: ChatCompletionResult | null = null;
-        let iterationInterrupted = false;
-
-        // 流式批处理缓冲器：聚合高频 chunk（尤其是上万字深度推理过程），避免主线程任务风暴与频繁同步重排
-        let pendingContent = '';
-        let pendingThought = '';
-        let pendingToolCalls: AIToolCall[] | null = null;
-        let streamFlushTimer: number | NodeJS.Timeout | null = null;
-
-        const flushStreamBuffer = () => {
-          if (streamFlushTimer) {
-            clearTimeout(streamFlushTimer);
-            streamFlushTimer = null;
-          }
-          if (!pendingContent && !pendingThought && !pendingToolCalls) {
-            return;
-          }
-          const addContent = pendingContent;
-          const addThought = pendingThought;
-          const newToolCalls = pendingToolCalls;
-          pendingContent = '';
-          pendingThought = '';
-          pendingToolCalls = null;
-
-          set((s) => ({
-            messages: s.messages.map((m) => {
-              if (m.id !== assistantMsgId) return m;
-              return {
-                ...m,
-                content: addContent ? m.content + addContent : m.content,
-                thought: addThought ? (m.thought || '') + addThought : m.thought,
-                tool_calls: newToolCalls ?? m.tool_calls,
-              };
-            }),
-          }));
-        };
-
-        const scheduleStreamFlush = () => {
-          if (!streamFlushTimer) {
-            streamFlushTimer = setTimeout(() => {
-              flushStreamBuffer();
-            }, 50); // ~20fps 批处理频率，兼顾平滑视觉流出与主线程响应性
-          }
-        };
-
-        try {
-          result = await streamChatCompletion(
-            activeProvider,
-            messagesToSend,
-            tools,
-            {
-              onContentChunk: (chunk) => {
-                pendingContent += chunk;
-                scheduleStreamFlush();
-              },
-              onThoughtChunk: (chunk) => {
-                pendingThought += chunk;
-                scheduleStreamFlush();
-              },
-              onToolCallsUpdate: (toolCalls) => {
-                pendingToolCalls = toolCalls;
-                scheduleStreamFlush();
-              },
-            },
-            iterationSignal,
-          );
-        } catch (err: unknown) {
-          if (sessionSignal.aborted) {
-            break;
-          }
-          if (iterationSignal.aborted) {
-            iterationInterrupted = true;
-          } else {
-            throw err;
-          }
-        } finally {
-          flushStreamBuffer();
-          currentIterationAbortController = null;
-        }
-
-        if (sessionSignal.aborted) break;
-
-        // 如果单轮被用户中途插话打断，保留已有内容或清理空消息，并立即进入下一轮思考新指令
-        if (iterationInterrupted || !result) {
-          set((s) => {
-            const existing = s.messages.find((m) => m.id === assistantMsgId);
-            if (
-              !existing ||
-              (!existing.content?.trim() &&
-                !existing.thought?.trim() &&
-                (!existing.tool_calls || existing.tool_calls.length === 0))
-            ) {
-              return {
-                messages: s.messages.filter((m) => m.id !== assistantMsgId),
-                activeStreamingMessageId: null,
-              };
-            }
-            return {
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId
-                  ? { ...m, tool_calls: undefined, status: 'done' as const }
-                  : m,
-              ),
-              activeStreamingMessageId: null,
-            };
-          });
-          await persistCurrentSession();
-          continue;
-        }
-        // 固化 Assistant 消息 (如果完全无内容无工具，则清除占位消息，避免多出空白头像)
-        const hasContent = Boolean(result.content && result.content.trim().length > 0);
-        const hasThought = Boolean(result.thought && result.thought.trim().length > 0);
-        const hasToolCalls = Boolean(result.tool_calls && result.tool_calls.length > 0);
-
-        if (!hasContent && !hasThought && !hasToolCalls) {
-          set((s) => ({
-            messages: s.messages.filter((m) => m.id !== assistantMsgId),
-            activeStreamingMessageId: null,
-          }));
-        } else {
-          set((s) => ({
-            messages: s.messages.map((m) =>
-              m.id === assistantMsgId
-                ? {
-                    ...m,
-                    content: result.content,
-                    thought: result.thought,
-                    tool_calls: result.tool_calls,
-                    status: 'done',
-                  }
-                : m,
-            ),
-            activeStreamingMessageId: null,
-          }));
-        }
-        await persistCurrentSession();
-
-        // 如果没有触发 Tool Calls，任务已自然完成或模型向用户做出说明/提问
-        if (!result.tool_calls || result.tool_calls.length === 0) {
-          set({ agentStatus: 'idle' });
-          naturallyFinished = true;
-          break;
-        }
-
-        // 存在 Tool Calls，开始执行工具
-        set({ agentStatus: 'executing_tools' });
-
-        for (let tcIdx = 0; tcIdx < result.tool_calls.length; tcIdx++) {
-          const tc = result.tool_calls[tcIdx];
-          if (sessionSignal.aborted) {
-            for (let remIdx = tcIdx; remIdx < result.tool_calls.length; remIdx++) {
-              const remTc = result.tool_calls[remIdx];
-              const cancelledToolMessage: AIMessage = {
-                id: `msg_${Date.now()}_tool_${remTc.id}`,
-                role: 'tool',
-                tool_call_id: remTc.id,
-                name: remTc.function.name,
-                content: JSON.stringify({
-                  success: false,
-                  cancelled: true,
-                  message: 'Execution aborted by user.',
-                }),
-                timestamp: Date.now(),
-              };
-              set((s) => ({
-                messages: [...s.messages, cancelledToolMessage],
-              }));
-            }
-            break;
-          }
-          set({ activeExecutingToolCallId: tc.id });
-          tc.type = 'function';
-          if (!tc.function.arguments || !tc.function.arguments.trim()) {
-            tc.function.arguments = '{}';
-          }
-          let parsedArgs: Record<string, unknown> = {};
-          try {
-            parsedArgs = JSON.parse(tc.function.arguments);
-          } catch {
-            tc.function.arguments = '{}';
-            parsedArgs = {};
-          }
-          let toolOutputStr = '';
-
-          if (tc.function.name === 'ask_user') {
-            // ask_user 显式要求用户交互输入，无论是否开启 full trust，均挂起等待用户响应
-            const pendingAction: AIPendingAction = {
-              id: `action-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              toolCallId: tc.id,
-              toolName: tc.function.name,
-              args: parsedArgs,
-              description: String(parsedArgs.question || ''),
-              status: 'pending',
-              createdAt: Date.now(),
-              isUserInput: true,
-            };
-
-            set((s) => ({
-              pendingActions: [...s.pendingActions, pendingAction],
-              agentStatus: 'waiting_confirmation',
-            }));
-
-            const resolution = await new Promise<PendingResolution>((resolve) => {
-              pendingResolvers.set(pendingAction.id, resolve);
-            });
-            if (!sessionSignal.aborted) {
-              set({ agentStatus: 'executing_tools' });
-            }
-
-            if (resolution.approved) {
-              toolOutputStr = JSON.stringify({
-                success: true,
-                answer: resolution.userResponse ?? '',
-              });
-            } else {
-              toolOutputStr = JSON.stringify({
-                success: false,
-                cancelled: true,
-                message: 'User declined to provide input.',
-              });
-            }
-          } else {
-            // 检查是否为高风险操作
-            const isHighRisk = isHighRiskTool(tc.function.name, parsedArgs);
-            const needsConfirmation = isHighRisk && !get().alwaysTrustHighRisk;
-
-            if (needsConfirmation) {
-              const pendingAction = createPendingAction(tc, parsedArgs);
-
-              set((s) => ({
-                pendingActions: [...s.pendingActions, pendingAction],
-                agentStatus: 'waiting_confirmation',
-              }));
-
-              // 挂起等待用户点击确认
-              const resolution = await new Promise<PendingResolution>((resolve) => {
-                pendingResolvers.set(pendingAction.id, resolve);
-              });
-
-              if (resolution.approved) {
-              if (!sessionSignal.aborted) {
-                set({ agentStatus: 'executing_tools' });
-              }
-                try {
-                  const toolResult = await dispatchToolCall(
-                    tc.function.name,
-                    parsedArgs,
-                  );
-                  toolOutputStr = JSON.stringify(toolResult);
-                } catch (err: unknown) {
-                  toolOutputStr = JSON.stringify({
-                    success: false,
-                    error: err instanceof Error ? err.message : String(err),
-                  });
-                }
-              } else {
-                toolOutputStr = JSON.stringify({
-                  success: false,
-                  cancelled: true,
-                  message: 'User rejected the operation.',
-                });
-              }
-            } else {
-              // 普通安全工具，或开启完全信任模式下的高风险操作直接执行
-              if (isHighRisk) {
-              const pendingAction: AIPendingAction = {
-                ...createPendingAction(tc, parsedArgs),
-                status: 'approved',
-              };
-              set((s) => ({
-                pendingActions: [...s.pendingActions, pendingAction],
-              }));
-            }
-            try {
-              const toolResult = await dispatchToolCall(
-                tc.function.name,
-                parsedArgs,
-              );
-              toolOutputStr = JSON.stringify(toolResult);
-            } catch (err: unknown) {
-              toolOutputStr = JSON.stringify({
-                success: false,
-                error: err instanceof Error ? err.message : String(err),
-              });
-            }
-          }
-          }
-
-          // 添加 Tool 结果消息
-          const toolResultMessage: AIMessage = {
-            id: `msg_${Date.now()}_tool_${tc.id}`,
-            role: 'tool',
-            tool_call_id: tc.id,
-            name: tc.function.name,
-            content: toolOutputStr,
-            timestamp: Date.now(),
-          };
-
-          set((s) => {
-            const msgs = [...s.messages];
-            const trailingUserIndices: number[] = [];
-            for (let idx = msgs.length - 1; idx >= 0; idx--) {
-              if (msgs[idx].role === 'user' && msgs[idx].isCorrection) {
-                trailingUserIndices.push(idx);
-              } else {
-                break;
-              }
-            }
-            if (trailingUserIndices.length > 0) {
-              const insertIdx = trailingUserIndices[trailingUserIndices.length - 1];
-              msgs.splice(insertIdx, 0, toolResultMessage);
-            } else {
-              msgs.push(toolResultMessage);
-            }
-            return {
-              activeExecutingToolCallId: null,
-              messages: msgs.map((m) =>
-                m.id === assistantMsgId && m.tool_calls
-                  ? {
-                      ...m,
-                      tool_calls: m.tool_calls.map((c) =>
-                        c.id === tc.id ? { ...c, output: toolOutputStr } : c,
-                      ),
-                    }
-                  : m,
-              ),
-            };
-          });
-
-          await persistCurrentSession();
-        }
-
-        // 继续下一轮 ReAct 循环，让 LLM 观察工具执行结果
-      }
-
-      // 如果因达到最大执行轮次而退出循环，向用户发出友好明确的提示
-      if (!naturallyFinished && !sessionSignal.aborted && iteration >= maxIterations) {
-        const hitLimitNotice: AIMessage = {
-          id: `msg_${Date.now()}_iteration_limit`,
-          role: 'assistant',
-          content: getLL().ai.copilot.iteration_limit_reached({ count: maxIterations }),
-          timestamp: Date.now(),
-          status: 'done',
-        };
-        set((s) => ({
-          messages: [...s.messages, hitLimitNotice],
-        }));
-        await persistCurrentSession();
-      }
+      await loop.promise;
     } catch (err: unknown) {
-      if (!sessionSignal.aborted) {
+      if (!loop.signal.aborted) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         set((s) => ({
           error: errorMsg,
@@ -1360,7 +983,9 @@ export const useAIStore = create<AIStore>((set, get) => ({
                     (!m.tool_calls || m.tool_calls.length === 0)
                   ),
               )
-              .map((m) => (m.status === 'streaming' ? { ...m, status: 'done' as const } : m)),
+              .map((m) =>
+                m.status === 'streaming' ? { ...m, status: 'done' as const } : m,
+              ),
             {
               id: `msg_${Date.now()}_error`,
               role: 'assistant',
@@ -1374,10 +999,13 @@ export const useAIStore = create<AIStore>((set, get) => ({
         await persistCurrentSession();
       }
     } finally {
-      sessionAbortController = null;
-      currentIterationAbortController = null;
+      activeLoop = null;
       if (get().agentStatus !== 'waiting_confirmation') {
-        set({ agentStatus: 'idle', activeStreamingMessageId: null, activeExecutingToolCallId: null });
+        set({
+          agentStatus: 'idle',
+          activeStreamingMessageId: null,
+          activeExecutingToolCallId: null,
+        });
       }
     }
   },

@@ -1,0 +1,38 @@
+{
+  "history": [
+    { "id": "u1", "role": "user", "content": "继续排查", "timestamp": 1 },
+    {
+      "id": "a1",
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_pending",
+          "type": "function",
+          "function": { "name": "list_flows", "arguments": "{}" }
+        }
+      ],
+      "timestamp": 2
+    },
+    {
+      "id": "a2",
+      "role": "assistant",
+      "content": "",
+      "status": "streaming",
+      "timestamp": 3
+    }
+  ],
+  "turns": [{ "content": "完成" }],
+  "toolResults": {},
+  "approvals": [],
+  "alwaysTrustHighRisk": false,
+  "highRiskTools": [],
+  "maxIterations": 5,
+  "expect": {
+    "modelCallCount": 1,
+    "dispatchedTools": [],
+    "resolutionCalls": 0,
+    "finalMessages": [{ "role": "assistant", "contains": "完成" }],
+    "calledMessagesContainSynthCancelled": true
+  }
+}

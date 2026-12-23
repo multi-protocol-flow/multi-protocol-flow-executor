@@ -1,0 +1,30 @@
+{
+  "history": [
+    { "id": "u1", "role": "user", "content": "列出流程", "timestamp": 1 }
+  ],
+  "turns": [
+    {
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": { "name": "list_flows", "arguments": "{}" }
+        }
+      ]
+    },
+    { "content": "完成" }
+  ],
+  "toolResults": { "list_flows": { "success": true, "flows": [] } },
+  "approvals": [{ "approved": true, "userResponse": "8080" }],
+  "alwaysTrustHighRisk": false,
+  "highRiskTools": [],
+  "maxIterations": 5,
+  "expect": {
+    "modelCallCount": 2,
+    "dispatchedTools": ["list_flows"],
+    "resolutionCalls": 0,
+    "finalMessages": [{ "role": "assistant", "contains": "完成" }],
+    "calledMessagesContainSynthCancelled": false
+  }
+}
