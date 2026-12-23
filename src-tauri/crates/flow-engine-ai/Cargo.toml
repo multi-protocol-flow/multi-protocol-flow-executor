@@ -1,0 +1,31 @@
+[package]
+name = "flow-engine-ai"
+version = "0.1.0"
+edition = "2021"
+description = "Single host-side AI runtime: OpenAI-compatible client, ReAct loop, tool catalog and approval policy"
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+flow-engine-core = { path = "../flow-engine-core" }
+flow-engine-executor = { path = "../flow-engine-executor", default-features = false, features = ["plugin-manager"] }
+flow-engine-plugin = { path = "../flow-engine-plugin" }
+flow-engine-plugin-marketplace = { path = "../flow-engine-plugin-marketplace" }
+flow-engine-exec = { path = "../flow-engine-exec" }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["process"] }
+reqwest = { workspace = true }
+rustls = { workspace = true }
+uuid = { workspace = true }
+log = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }
+flow-engine-executor = { path = "../flow-engine-executor", default-features = false, features = ["all-protocols"] }

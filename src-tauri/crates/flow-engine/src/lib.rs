@@ -3,6 +3,7 @@
 //! 独立于 Tauri 的业务逻辑层，可在 CLI 和测试环境中直接使用。
 
 pub use flow_engine_executor::commands;
+pub use flow_engine_ai as ai;
 
 // Re-exports from flow-engine-core
 pub use flow_engine_core::connection;

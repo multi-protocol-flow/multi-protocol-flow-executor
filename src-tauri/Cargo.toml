@@ -8,6 +8,7 @@ members = [
     "crates/flow-engine-script",
     "crates/flow-engine-assertion",
     "crates/flow-engine-exec",
+    "crates/flow-engine-ai",
     "crates/flow-engine-executor",
     "crates/flow-engine-tcp",
     "crates/flow-engine-sse",

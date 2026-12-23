@@ -194,6 +194,21 @@ impl PluginManager {
         self.default_execution_timeout
     }
 
+    /// Current plugin connection settings (preserved across manager refreshes).
+    pub fn connection_config(&self) -> &ConnectionConfig {
+        &self.connection_config
+    }
+
+    /// Current host locale override, if any.
+    pub fn host_locale(&self) -> Option<&str> {
+        self.host_locale.as_deref()
+    }
+
+    /// Current describe handshake timeout.
+    pub fn describe_timeout(&self) -> Duration {
+        self.describe_timeout
+    }
+
     /// Registers a plugin with the lifecycle manager, creating an entry whose
     /// residency mode comes from `manifest.capabilities.streaming`
     /// (streaming → [`ResidencyMode::Resident`], otherwise on-demand).

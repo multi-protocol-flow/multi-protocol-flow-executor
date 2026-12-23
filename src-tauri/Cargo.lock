@@ -1406,6 +1406,7 @@ version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "chrono",
+ "flow-engine-ai",
  "flow-engine-core",
  "flow-engine-exec",
  "flow-engine-executor",
@@ -1425,6 +1426,27 @@ dependencies = [
  "tokio",
  "uuid",
  "wiremock",
+ "workspace-hack",
+]
+
+[[package]]
+name = "flow-engine-ai"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "flow-engine-core",
+ "flow-engine-exec",
+ "flow-engine-executor",
+ "flow-engine-plugin",
+ "flow-engine-plugin-marketplace",
+ "log",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
  "workspace-hack",
 ]
 
@@ -2998,6 +3020,7 @@ dependencies = [
 name = "mpe-cli"
 version = "0.5.2-beta"
 dependencies = [
+ "async-trait",
  "chrono",
  "clap",
  "fern",

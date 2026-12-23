@@ -40,6 +40,7 @@ flow-engine-executor = { path = "../flow-engine-executor", default-features = fa
 flow-engine-plugin = { path = "../flow-engine-plugin", optional = true }
 flow-engine-plugin-marketplace = { path = "../flow-engine-plugin-marketplace", optional = true }
 flow-engine-exec = { path = "../flow-engine-exec", optional = true }
+flow-engine-ai = { path = "../flow-engine-ai" }
 
 # facade 自身代码需要的最小依赖（仅用于 re-export 类型的序列化边界）
 serde = { workspace = true }

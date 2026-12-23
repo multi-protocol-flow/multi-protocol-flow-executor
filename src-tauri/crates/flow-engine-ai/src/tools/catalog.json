@@ -1,0 +1,873 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "batch_create_pipeline",
+      "description": "Create an entire multi-node pipeline or workflow branch in a single atomic step. Creates all nodes with their configs, connects them sequentially or via explicit declarative edges, and applies auto-layout. PREFER THIS tool when creating 2 or more connected workflow steps to avoid multi-turn latency and connection errors. If structural validation fails, the flow is not executed and the result returns verification.status='invalid' with validation.errors; only verification.status='passed' counts as verified.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "description": "Ordered list of nodes to create in sequence.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Optional string alias/identifier for this node (e.g. \"login\", \"getUser\", \"assertSuccess\"). Can be referenced in edges."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Node type: 'http:request', 'script', 'assertion', 'conditional', 'flow:sub', 'variable:extractor', 'end', 'ws:connect', 'tcp:connect', etc."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Human-readable name for this node."
+                },
+                "config": {
+                  "type": "object",
+                  "description": "Configuration specific to the node type. For 'variable:extractor', ALWAYS specify 'source_node_id' to point to the upstream data producer node (e.g. {source_node_id: 'login', output_mappings: [...]}) to prevent extraction failure from intermediate nodes."
+                },
+                "on_error": {
+                  "type": "string",
+                  "enum": [
+                    "route_to_false",
+                    "ignore",
+                    "abort_flow"
+                  ],
+                  "description": "Error routing policy if execution fails. Defaults to route_to_false."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            }
+          },
+          "edges": {
+            "type": "array",
+            "description": "Optional explicit topological edges between nodes. If provided, overrides default sequential linking. Allows creating branches, joins, and error handling paths.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "description": "Source node alias id, node name, or existing node UUID."
+                },
+                "target": {
+                  "type": "string",
+                  "description": "Target node alias id, node name, or existing node UUID."
+                },
+                "source_port": {
+                  "type": "string",
+                  "description": "Outgoing port: 'true' (success/main branch), 'false' (error/condition false branch), or 'out' (entry/extractor/proxy). Defaults to auto-resolved port."
+                },
+                "target_port": {
+                  "type": "string",
+                  "description": "Incoming port on target node. Defaults to 'in'."
+                }
+              },
+              "required": [
+                "source",
+                "target"
+              ]
+            }
+          },
+          "auto_run": {
+            "type": "boolean",
+            "description": "Whether to immediately execute and verify the workflow after creation and layout. Defaults to true. When user asks to write or create a workflow, it automatically executes to verify live results. Set to false only if explicitly requested not to run. Execution only happens after structural validation passes."
+          },
+          "connect_from_node_uuid": {
+            "type": "string",
+            "description": "Optional UUID of an existing node (e.g. entry node) to connect the first new node from. If omitted and canvas only has an unconnected entry node, automatically connects from that entry node."
+          },
+          "connect_from_port": {
+            "type": "string",
+            "description": "Outgoing port on connect_from_node_uuid ('out', 'true', or 'false'). Automatically determined if omitted."
+          }
+        },
+        "required": [
+          "nodes"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_node",
+      "description": "Add a single new node to the current workflow canvas.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The node type (e.g. http:request, script, conditional, assertion, flow:sub, entry, end, ws:connect, etc.)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable name for the node."
+          },
+          "position": {
+            "type": "object",
+            "description": "Position on the canvas {x, y}. If omitted, automatically placed next to existing nodes.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          },
+          "config": {
+            "type": "object",
+            "description": "Node configuration parameters specific to the node type (e.g. for http:request: {method: 'get'|'post', url, headers, body}, for 'flow:sub': {target_flow_id, target_flow_path, inherit_all_variables}, for assertion: {assertions: [...]}, for conditional: {condition_type, field_path, operator, expected_value})."
+          },
+          "on_error": {
+            "type": "string",
+            "enum": [
+              "route_to_false",
+              "ignore",
+              "abort_flow"
+            ],
+            "description": "Error routing policy if execution fails. Defaults to route_to_false."
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_node_config",
+      "description": "Update the properties or configuration of an existing node in the workflow.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuid": {
+            "type": "string",
+            "description": "The UUID of the node to update."
+          },
+          "name": {
+            "type": "string",
+            "description": "Updated node display name."
+          },
+          "config": {
+            "type": "object",
+            "description": "Updated configuration fields to merge into node.data."
+          },
+          "on_error": {
+            "type": "string",
+            "enum": [
+              "route_to_false",
+              "ignore",
+              "abort_flow"
+            ],
+            "description": "Updated error routing policy."
+          }
+        },
+        "required": [
+          "node_uuid"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "connect_nodes",
+      "description": "Connect two nodes in the workflow canvas. Automatically determines correct ports ('out' for entry/flow:sub/extractor/proxy, 'true' for http:request/script/assertion/conditional/plugins, 'in' for target).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source_node_uuid": {
+            "type": "string",
+            "description": "UUID of the source node."
+          },
+          "target_node_uuid": {
+            "type": "string",
+            "description": "UUID of the target node."
+          },
+          "source_port_id": {
+            "type": "string",
+            "description": "Source port ID ('true', 'false', or 'out'). Use 'true' for normal success flow, 'false' for failure/error branch, 'out' for entry/extractor/proxy. Defaults intelligently if omitted."
+          },
+          "target_port_id": {
+            "type": "string",
+            "description": "Target port ID. Almost always 'in' in MPE. Defaults to 'in' if omitted."
+          }
+        },
+        "required": [
+          "source_node_uuid",
+          "target_node_uuid"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "disconnect_nodes",
+      "description": "Remove a connection between nodes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "description": "ID of the connection to remove (if known)."
+          },
+          "source_node_uuid": {
+            "type": "string",
+            "description": "Source node UUID (used if connection_id not provided)."
+          },
+          "target_node_uuid": {
+            "type": "string",
+            "description": "Target node UUID (used if connection_id not provided)."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "auto_layout",
+      "description": "Automatically organize and arrange all nodes and connections on the canvas into an adaptive wrap layout (or horizontal DAG layout).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "LR"
+            ],
+            "description": "Layout direction (horizontal LR). Defaults to LR."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "adaptive",
+              "horizontal"
+            ],
+            "description": "Layout mode: \"adaptive\" (adaptive wrap layout based on viewport width to prevent infinite horizontal scrolling, default and recommended) or \"horizontal\" (single line LR). Defaults to adaptive."
+          },
+          "viewport_width": {
+            "type": "number",
+            "description": "Optional canvas viewport width in pixels for adaptive layout mode. Defaults to 1200."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_nodes",
+      "description": "Delete one or more nodes and their attached connections from the workflow. [HIGH RISK]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "List of node UUIDs to delete."
+          }
+        },
+        "required": [
+          "node_uuids"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "clear_canvas",
+      "description": "Delete all nodes and connections from the current workflow canvas. [HIGH RISK]",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_node_detail",
+      "description": "Get complete detailed configuration, port definitions, incoming/outgoing connections, and latest execution error/report for a specific node in the current workflow. Use this whenever you need to inspect, understand, or debug a node.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuid": {
+            "type": "string",
+            "description": "UUID of the node to inspect. If omitted, checks node_name or falls back to the currently selected node on canvas."
+          },
+          "node_name": {
+            "type": "string",
+            "description": "Human-readable name of the node to inspect."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_node_type_schema",
+      "description": "Query the complete configuration schema, allowable parameter names, data types, descriptions, default values, and usage examples for any node type (including built-in protocols and plugins like http, flow:sub, assertion, conditional, script, variable:extractor, ws_*, tcp_*, sse_*, graphql_*, redis:*, db:*, kafka:*, etc.).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_type": {
+            "type": "string",
+            "description": "The node type identifier, e.g. 'http:request', 'flow:sub', 'assertion', 'conditional', 'script', 'variable:extractor', 'ws:connect', 'tcp:connect', 'redis:command', 'db:query'."
+          }
+        },
+        "required": [
+          "node_type"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_flow_nodes_config",
+      "description": "Get complete configuration dictionaries for all nodes (or a specified subset) in the current flow. Useful for inspecting variable dependencies, mapping chains, and cross-node consistency.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of node UUIDs to filter. If omitted, returns all nodes."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "generate_or_update_script",
+      "description": "Generate or update JavaScript code for a Script node and focus/open its editor in the configuration panel.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuid": {
+            "type": "string",
+            "description": "The UUID of the script node to update. If omitted, uses the currently selected script node, or creates a new one."
+          },
+          "script": {
+            "type": "string",
+            "description": "The JavaScript code snippet to inject into the script node sandbox."
+          },
+          "node_name": {
+            "type": "string",
+            "description": "Display name if creating a new script node."
+          }
+        },
+        "required": [
+          "script"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_flows",
+      "description": "List all existing workflow files and their metadata in the workspace.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_flow",
+      "description": "Create a new blank workflow with a given name and make it active.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the new workflow."
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional description for the workflow."
+          },
+          "folder_path": {
+            "type": "string",
+            "description": "Relative folder path where to store the flow (defaults to root)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "open_flow",
+      "description": "Open and activate a workflow by its UUID or name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "description": "The UUID of the workflow to open."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the workflow to open if UUID is not known."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "save_current_flow",
+      "description": "Save the currently active workflow to disk.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_datasource_plugins",
+      "description": "List all registered datasource plugins and active connections (e.g. Postman, Eolink, Apifox).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "browse_datasource",
+      "description": "Browse remote assets, collections, projects, or API endpoints from a configured datasource plugin.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "datasource_id": {
+            "type": "string",
+            "description": "The ID of the datasource (e.g. postman, apifox, eolink)."
+          },
+          "resource_id": {
+            "type": "string",
+            "description": "The resource ID to browse under this datasource."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Optional parent item ID for folder hierarchy browsing (null for top level)."
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "Optional connection ID if multiple connections are configured for this datasource."
+          }
+        },
+        "required": [
+          "datasource_id",
+          "resource_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "import_datasource_item_to_flow",
+      "description": "Import an API item from a datasource plugin directly into the active flow canvas as a configured HTTP node.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "datasource_id": {
+            "type": "string",
+            "description": "Datasource ID."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Remote item ID to convert and instantiate on the canvas."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional custom display name for the imported node."
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "Optional connection ID if multiple connections are configured for this datasource."
+          }
+        },
+        "required": [
+          "datasource_id",
+          "item_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_plugins",
+      "description": "List all currently installed protocol and capability plugins in MPE.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "install_marketplace_plugin",
+      "description": "Download and install a plugin from the plugin marketplace. [HIGH RISK]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plugin_name": {
+            "type": "string",
+            "description": "Name of the plugin to install (e.g. mpe-plugin-redis, mpe-plugin-grpc)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Optional specific version to install."
+          },
+          "marketplace_url": {
+            "type": "string",
+            "description": "Optional custom marketplace URL override."
+          }
+        },
+        "required": [
+          "plugin_name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_environments",
+      "description": "List all environments with their shared base variables, plus the currently active environment. Machine-local override values (.local.yaml) are reported as a flag only and never exposed.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_environment_variable",
+      "description": "Add or update a variable in the shared base environment file (<environments_dir>/<name>.yaml). The machine-local override file (<name>.local.yaml) is neither modified nor read by this tool, so private values stay machine-private.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "env_name": {
+            "type": "string",
+            "description": "The name of the target environment (e.g. dev, test, prod). Creates the environment if not present."
+          },
+          "key": {
+            "type": "string",
+            "description": "The variable name key (e.g. BASE_URL, API_TOKEN)."
+          },
+          "value": {
+            "type": "string",
+            "description": "The variable value."
+          }
+        },
+        "required": [
+          "env_name",
+          "key",
+          "value"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "switch_active_environment",
+      "description": "Switch the globally active environment (shared by every flow, not flow-scoped). Its variables are merged into executions after flow fallback variables and before runtime overrides.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "env_name": {
+            "type": "string",
+            "description": "The environment name to activate, or empty string/null to deactivate."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_theme_or_locale",
+      "description": "Change the application appearance theme or display language.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ],
+            "description": "Appearance theme."
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "zh-CN",
+              "en-US"
+            ],
+            "description": "UI language locale."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "validate_flow",
+      "description": "Validate the currently active canvas flow structure and configuration on the backend without executing it. Returns valid, errors, and warnings. Call after modifying nodes or connections, and before execution.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_flow",
+      "description": "Trigger full execution of the currently active flow and record node status.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cancel_flow_execution",
+      "description": "Cancel and terminate the currently running flow execution.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_last_execution_report",
+      "description": "Retrieve the detailed execution report of the last flow execution run.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "diagnose_flow_errors",
+      "description": "Perform a comprehensive diagnostic analysis of current workflow errors, combining the latest execution failure reports, node configurations, topological connection defects, and variable interpolation issues. Returns root-cause analysis and actionable repair directions to ask the user.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_uuid": {
+            "type": "string",
+            "description": "Optional UUID of a specific failed node to focus the diagnosis on. If omitted, diagnoses all failures across the workflow."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "scan_project_structure",
+      "description": "Scan the linked project workspace to detect technology stack, configuration files (package.json, Cargo.toml, etc.), API spec contracts (OpenAPI/Swagger/Proto), and key business directories (controllers, routes, handlers).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workspace_dir": {
+            "type": "string",
+            "description": "Optional absolute path of the workspace. If omitted, uses the currently linked session workspace."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_project_code",
+      "description": "Search the codebase using regex pattern matching. Returns matching relative file paths, 1-based line numbers, and line contents (up to 50 results).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Regular expression or substring to search for (e.g. \"router\\.post\", \"@Get\\(\", \"func \\(s \\*Server\\)\")."
+          },
+          "workspace_dir": {
+            "type": "string",
+            "description": "Optional absolute workspace path. If omitted, uses the currently linked session workspace."
+          },
+          "ext": {
+            "type": "string",
+            "description": "Optional file extension filter without leading dot (e.g. \"ts\", \"js\", \"go\", \"rs\", \"py\")."
+          },
+          "max_results": {
+            "type": "number",
+            "description": "Maximum number of matches to return (default 20, max 50)."
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_source_code",
+      "description": "Read a slice of source code by line range from the project workspace. Hard-limited to 200 lines per call to conserve context.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Relative path (from workspace root) or absolute path of the file to inspect."
+          },
+          "start_line": {
+            "type": "number",
+            "description": "1-based starting line number (defaults to 1)."
+          },
+          "max_lines": {
+            "type": "number",
+            "description": "Number of lines to read (defaults to 100, max capped at 200)."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inspect_api_spec",
+      "description": "Parse and extract structured API contract endpoints and schemas from an OpenAPI (JSON/YAML) or Protobuf (.proto) spec file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Relative path (from workspace root) or absolute path of the spec file (e.g. \"openapi.yaml\", \"api.json\", \"user.proto\")."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_terminal_command",
+      "description": "Execute a shell command in the local system environment (PowerShell on Windows, sh on Linux/macOS). Read-only/diagnostic commands execute smoothly, while mutating actions prompt the user for confirmation. Output is capped at 32KB with a default 30s timeout.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The exact shell command line to execute (e.g. \"git status\", \"cargo check\", \"curl -I http://localhost:8080\"). Persistent daemon servers (e.g. \"npm run dev\") should NOT be run as they will be killed by timeout."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Optional absolute path of the working directory. If omitted, defaults to the active project workspace root."
+          },
+          "timeout_secs": {
+            "type": "number",
+            "description": "Optional execution timeout in seconds (default 30, maximum 120)."
+          },
+          "stdin": {
+            "type": "string",
+            "description": "Optional standard input (stdin) string to feed into the process before closing stdin (e.g. password for \"sudo -S\", piped input, or answers to prompts)."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ask_user",
+      "description": "Ask the user a question to obtain necessary human input, choices, passwords, or decisions. Use this when sudo credentials, user decisions, or custom inputs are needed so the autonomous process closes the loop cleanly without hanging or guessing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The question or prompt to present to the user."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of choices for the user to select from (e.g. [\"dev\", \"prod\"])."
+          },
+          "input_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "password"
+            ],
+            "description": "Expected input type. Use \"password\" if asking for sensitive data like a sudo password or secret token, or \"text\" for normal input. Default is \"text\"."
+          },
+          "placeholder": {
+            "type": "string",
+            "description": "Optional placeholder text for the input box."
+          }
+        },
+        "required": [
+          "question"
+        ]
+      }
+    }
+  }
+]
