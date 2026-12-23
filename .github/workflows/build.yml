@@ -5,7 +5,7 @@ on:
   push:
     branches: [master, dev]
   pull_request:
-    branches: [master]
+    branches: [master, dev]
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.actor != 'dependabot[bot]' && github.ref != 'refs/heads/dev'
+    if: github.ref != 'refs/heads/dev'
     strategy:
       fail-fast: false
       matrix:
@@ -112,7 +112,6 @@ jobs:
 
   test:
     runs-on: ubuntu-22.04
-    if: github.actor != 'dependabot[bot]'
 
     steps:
       - name: Checkout

@@ -3,16 +3,8 @@ name: "i18n Check — Backend"
 on:
   push:
     branches: [master, dev]
-    paths:
-      - 'src-tauri/**/*.rs'
-      - 'scripts/ci/check-backend-i18n.py'
-      - '.github/workflows/i18n-check.yml'
   pull_request:
-    branches: [master]
-    paths:
-      - 'src-tauri/**/*.rs'
-      - 'scripts/ci/check-backend-i18n.py'
-      - '.github/workflows/i18n-check.yml'
+    branches: [master, dev]
 
 permissions:
   contents: read
@@ -22,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  i18n-check:
+  i18n-backend:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

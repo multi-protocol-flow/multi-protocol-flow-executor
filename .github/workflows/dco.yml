@@ -2,7 +2,7 @@ name: DCO
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, dev]
 
 permissions:
   contents: read
@@ -15,7 +15,6 @@ concurrency:
 jobs:
   signoff:
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
     steps:
       - name: Checkout
         uses: actions/checkout@v7

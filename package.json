@@ -3,6 +3,14 @@
   "private": true,
   "version": "0.5.2-beta",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/multi-protocol-flow/multi-protocol-flow-executor.git"
+  },
+  "homepage": "https://mpe.run",
+  "bugs": {
+    "url": "https://github.com/multi-protocol-flow/multi-protocol-flow-executor/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -3,18 +3,8 @@ name: i18n Check — Frontend
 on:
   push:
     branches: [master, dev]
-    paths:
-      - 'src/components/**/*.ts'
-      - 'src/components/**/*.tsx'
-      - 'scripts/ci/check-frontend-i18n.py'
-      - '.github/workflows/i18n-check-frontend.yml'
   pull_request:
-    branches: [master]
-    paths:
-      - 'src/components/**/*.ts'
-      - 'src/components/**/*.tsx'
-      - 'scripts/ci/check-frontend-i18n.py'
-      - '.github/workflows/i18n-check-frontend.yml'
+    branches: [master, dev]
 
 permissions:
   contents: read
@@ -24,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  i18n-check:
+  i18n-frontend:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
