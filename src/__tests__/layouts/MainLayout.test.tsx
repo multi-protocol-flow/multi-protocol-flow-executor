@@ -2,7 +2,8 @@
  * MainLayout 组件测试 - 右侧面板拖拽功能
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, act } from '@testing-library/react';
+import { useAIStore } from '@/stores/ai';
 import { MainLayout } from '@/layouts/MainLayout';
 import { useUIStore, useFlowStore, useDebugStore, usePluginsStore } from '@/stores';
 import { useConsoleStore } from '@/stores/console';
@@ -178,6 +179,23 @@ describe('MainLayout - 右侧面板拖拽功能', () => {
       const rightAside = container.querySelector('aside.border-l');
       const resizeHandle = rightAside?.querySelector('[title="拖拽调整面板宽度"]');
       expect(resizeHandle).toBeDefined();
+    });
+
+    it('停靠态 AI 面板打开时自动收起右侧配置面板', () => {
+      const setConfigPanelOpen = vi.fn();
+      (useUIStore as unknown as ReturnType<typeof vi.fn>).mockImplementation((selector?: (state: unknown) => unknown) => {
+        const state = { ...defaultUIState, setConfigPanelOpen };
+        return selector ? selector(state) : state;
+      });
+      useAIStore.setState({ isCopilotOpen: false, isFloating: false });
+      render(<MainLayout />);
+      act(() => {
+        useAIStore.setState({ isCopilotOpen: true });
+      });
+      expect(setConfigPanelOpen).toHaveBeenCalledWith(false);
+      act(() => {
+        useAIStore.setState({ isCopilotOpen: false });
+      });
     });
 
     it('右侧面板收起时隐藏拖拽 handle', () => {

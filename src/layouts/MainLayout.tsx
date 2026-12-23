@@ -155,7 +155,6 @@ const GlobalDialogs = memo(function GlobalDialogs() {
         }}
       />
       <FlowConflictDialog />
-      <AICopilotPanel />
       <AISpotlightDialog />
       <SearchOverlayHandler />
       {showEnvironmentManagerDialog && <EnvironmentManagerDialog />}
@@ -186,6 +185,10 @@ export function MainLayout() {
   const setBottomPanelHeight = useUIStore((state) => state.setBottomPanelHeight);
   const setConfigPanelWidth = useUIStore((state) => state.setConfigPanelWidth);
   const setSidebarWidth = useUIStore((state) => state.setSidebarWidth);
+  const setConfigPanelOpen = useUIStore((state) => state.setConfigPanelOpen);
+  const isCopilotOpen = useAIStore((state) => state.isCopilotOpen);
+  const isCopilotFloating = useAIStore((state) => state.isFloating);
+  const setCopilotOpen = useAIStore((state) => state.setCopilotOpen);
   const openSettingsDialog = useUIStore((state) => state.openSettingsDialog);
   const showConfirm = useUIStore((state) => state.showConfirm);
 
@@ -208,6 +211,22 @@ export function MainLayout() {
   
   // 调试时右侧面板只读
   const isRightPanelReadOnly = isDebugging || isDebugDataReadOnly;
+
+  // 右侧配置面板与停靠态 AI 抽屉互斥（浮动窗口不冲突）
+  const isDockedCopilotOpen = isCopilotOpen && !isCopilotFloating;
+  const prevDockedCopilotOpenRef = useRef(false);
+  const prevConfigPanelOpenRef = useRef(false);
+  useEffect(() => {
+    const prevAi = prevDockedCopilotOpenRef.current;
+    const prevConfig = prevConfigPanelOpenRef.current;
+    prevDockedCopilotOpenRef.current = isDockedCopilotOpen;
+    prevConfigPanelOpenRef.current = isConfigPanelOpen;
+    if (isDockedCopilotOpen && !prevAi && isConfigPanelOpen) {
+      setConfigPanelOpen(false);
+    } else if (isConfigPanelOpen && !prevConfig && isDockedCopilotOpen) {
+      setCopilotOpen(false);
+    }
+  }, [isDockedCopilotOpen, isConfigPanelOpen, setConfigPanelOpen, setCopilotOpen]);
 
   // Console store values
   const filter = useConsoleStore((state) => state.filter);
@@ -581,7 +600,7 @@ export function MainLayout() {
             title={`${getLL().ai.copilot.title()} (Ctrl+I)`}
             className={cn(
               'hidden sm:inline-flex relative',
-              useAIStore((s) => s.isCopilotOpen) && 'text-primary bg-primary/10'
+              isCopilotOpen && 'text-primary bg-primary/10'
             )}
           >
             <Sparkles className="h-5 w-5" />
@@ -603,25 +622,28 @@ export function MainLayout() {
       {/* ===== 主内容区 ===== */}
       {currentPage === 'dataset-reports' ? (
         /* 数据集报告页面 */
-        <div className="flex-1 overflow-hidden">
-          {!datasetReportPage.reportId ? (
-            <DatasetReportList
-              onViewReport={(reportId) => navigateToDatasetReportDetail(reportId)}
-            />
-          ) : datasetReportPage.rowIndex != null ? (
-            <DatasetRowDetail
-              reportId={datasetReportPage.reportId}
-              rowIndex={datasetReportPage.rowIndex}
-              onBack={() => navigateToDatasetReportDetail(datasetReportPage.reportId!)}
-            />
-          ) : (
-            <DatasetReportDetail
-              reportId={datasetReportPage.reportId}
-              onViewRowDetail={(reportId, rowIndex) =>
-                navigateToDatasetRowDetail(reportId, rowIndex)
-              }
-            />
-          )}
+        <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 overflow-hidden">
+            {!datasetReportPage.reportId ? (
+              <DatasetReportList
+                onViewReport={(reportId) => navigateToDatasetReportDetail(reportId)}
+              />
+            ) : datasetReportPage.rowIndex != null ? (
+              <DatasetRowDetail
+                reportId={datasetReportPage.reportId}
+                rowIndex={datasetReportPage.rowIndex}
+                onBack={() => navigateToDatasetReportDetail(datasetReportPage.reportId!)}
+              />
+            ) : (
+              <DatasetReportDetail
+                reportId={datasetReportPage.reportId}
+                onViewRowDetail={(reportId, rowIndex) =>
+                  navigateToDatasetRowDetail(reportId, rowIndex)
+                }
+              />
+            )}
+          </div>
+          <AICopilotPanel />
         </div>
       ) : (
       <div className="flex-1 flex overflow-hidden relative">
@@ -872,6 +894,8 @@ export function MainLayout() {
           </div>
         </aside>
 
+        {/* ===== AI 助手右侧抽屉（参与 flex 布局，不遮挡画布） ===== */}
+        <AICopilotPanel />
       </div>
       )}
 

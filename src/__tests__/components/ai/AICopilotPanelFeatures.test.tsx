@@ -38,6 +38,9 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     expect(dockedAside?.className).toContain('bg-background');
     expect(dockedAside?.className).not.toContain('bg-background/95');
     expect(dockedAside?.className).not.toContain('backdrop-blur');
+    // 停靠态参与 flex 布局（不遮挡画布），不再使用 fixed 覆盖
+    expect(dockedAside?.className).not.toContain('fixed');
+    expect(dockedAside?.className).toContain('shrink-0');
 
     // 切换到浮动模式
     await act(async () => {
@@ -370,5 +373,79 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     });
     rerender(<AICopilotPanel />);
     expect(screen.getByRole('complementary')).toBeInTheDocument();
+  });
+
+  it('10. 用户上滚后流式新内容不再强制置底，点击置底按钮后恢复跟随', async () => {
+    const ll = getLL();
+    await act(async () => {
+      useAIStore.setState({
+        isCopilotOpen: true,
+        isFloating: false,
+        currentSessionId: 'sess-scroll',
+        messages: [{ id: 'm1', role: 'user', content: '第一句', timestamp: 1 }],
+      });
+    });
+    const { container } = render(<AICopilotPanel />);
+    const scroller = container.querySelector('.overflow-y-auto') as HTMLElement;
+    expect(scroller).toBeTruthy();
+
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+    });
+    const scrollTo = vi.fn((opts?: ScrollToOptions) => {
+      if (opts && typeof opts.top === 'number') scroller.scrollTop = opts.top;
+    });
+    Object.defineProperty(scroller, 'scrollTo', { configurable: true, value: scrollTo });
+
+    // 初始位于底部
+    scroller.scrollTop = 700;
+    await act(async () => {
+      fireEvent.scroll(scroller);
+    });
+    expect(screen.queryByLabelText(ll.ai.copilot.scroll_to_bottom())).not.toBeInTheDocument();
+
+    // 用户手动上滚
+    scroller.scrollTop = 100;
+    await act(async () => {
+      fireEvent.scroll(scroller);
+    });
+    const jumpBtn = screen.getByLabelText(ll.ai.copilot.scroll_to_bottom());
+    expect(jumpBtn).toBeInTheDocument();
+
+    // 新内容到达时不抢占滚动位置
+    await act(async () => {
+      useAIStore.setState({
+        messages: [
+          ...useAIStore.getState().messages,
+          { id: 'm2', role: 'user', content: '新内容', timestamp: 2 },
+        ],
+      });
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(scroller.scrollTop).toBe(100);
+    expect(screen.getByLabelText(ll.ai.copilot.scroll_to_bottom())).toBeInTheDocument();
+
+    // 点击置底按钮恢复跟随
+    await act(async () => {
+      fireEvent.click(jumpBtn);
+    });
+    expect(scrollTo).toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(1000);
+    expect(screen.queryByLabelText(ll.ai.copilot.scroll_to_bottom())).not.toBeInTheDocument();
+
+    // 恢复跟随后，新内容再次自动置底
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1200 });
+    await act(async () => {
+      useAIStore.setState({
+        messages: [
+          ...useAIStore.getState().messages,
+          { id: 'm3', role: 'user', content: '再来一条', timestamp: 3 },
+        ],
+      });
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(scroller.scrollTop).toBe(1200);
   });
 });
