@@ -11,13 +11,26 @@ import sys
 
 CJK_REGEX = re.compile(r'[\u4e00-\u9fff]')
 
+# `#[cfg(test)] mod tests` (and variants such as `#[cfg(all(test, not(windows)))] mod tests`,
+# or other attributes stacked on the test module) — everything below it is test code.
+TEST_MODULE_REGEX = re.compile(
+    r'#\[cfg\([^\]]*\btest\b[^]]*\)\]\s*(?:#\[[^]]*\]\s*)*mod\s+\w+'
+)
+
+# Production Rust that intentionally holds CJK literals. Keep this list minimal and
+# justified: flow-engine-ai/prompt.rs is the LLM system prompt (Chinese few-shot
+# examples and user-intent phrases), not user-facing UI text.
+ALLOWED_CJK_FILES = {
+    'src-tauri/crates/flow-engine-ai/src/prompt.rs',
+}
+
 def check_file(filepath):
     violations = []
     with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
         content = f.read()
 
-    # Ignore unit test module portion (#[cfg(test)] mod tests)
-    test_match = re.search(r'#\[cfg\(test\)\]\s*mod\s+tests', content)
+    # Ignore unit test module portion
+    test_match = TEST_MODULE_REGEX.search(content)
     if test_match:
         content = content[:test_match.start()]
 
@@ -65,6 +78,9 @@ def main():
             if f.endswith('.rs'):
                 filepath = os.path.join(root, f)
                 rel_path = os.path.relpath(filepath, os.path.join(root_dir, '..'))
+                if rel_path in ALLOWED_CJK_FILES:
+                    print(f"⏭️  {rel_path}: CJK literals allowed (LLM prompt text)")
+                    continue
                 violations = check_file(filepath)
                 if violations:
                     for line_num, text in violations:
