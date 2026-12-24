@@ -68,7 +68,9 @@ longer lives in TypeScript.
 - `ask_user` always waits for explicit user input, even in Full Trust mode.
 - GUI: high-risk calls emit `ApprovalRequest`; the store renders a localized
   confirmation card (`buildActionDescription`) and returns the decision via
-  `ai_agent_resolve`. Full Trust mode (`alwaysTrustHighRisk`) is persisted in
+  `ai_agent_resolve`. The permission (`!`) selector in the composer input
+  footer switches between Request approval and Full access
+  (`alwaysTrustHighRisk`, also configurable in AI settings), persisted in
   localStorage and synced to the host (`SetTrust`).
 - CLI: `ask_user` prompts stdin when it is a TTY (otherwise rejected); high-risk
   tools are rejected unless `--yes` is passed; `run_terminal_command` is further
