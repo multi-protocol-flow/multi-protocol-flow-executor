@@ -15837,26 +15837,38 @@ type RootTranslation = {
 			 */
 			scroll_to_bottom: string
 			/**
-			 * 完​全​信​任
+			 * 权​限​模​式
 			 */
-			trust_mode: string
+			permission_mode: string
 			/**
-			 * 开​启​后​完​全​信​任​ ​A​I​，​自​动​批​准​并​执​行​所​有​高​风​险​操​作​（​如​清​空​画​布​、​批​量​删​除​、​终​端​命​令​等​）​，​无​需​每​次​手​动​确​认
+			 * 请​求​批​准
 			 */
-			trust_mode_tip: string
+			permission_request_approval: string
 			/**
-			 * 完​全​信​任​模​式​生​效​中​：​高​风​险​操​作​将​自​动​执​行
+			 * 高​风​险​操​作​执​行​前​先​请​求​确​认
 			 */
-			trust_mode_active_hint: string
+			permission_request_approval_desc: string
+			/**
+			 * 完​全​访​问
+			 */
+			permission_full_access: string
+			/**
+			 * 高​风​险​操​作​自​动​批​准​并​执​行
+			 */
+			permission_full_access_desc: string
+			/**
+			 * 当​前​权​限​：​请​求​批​准​（​高​风​险​操​作​执​行​前​需​确​认​）​，​点​击​切​换
+			 */
+			permission_request_approval_tip: string
+			/**
+			 * 当​前​权​限​：​完​全​访​问​（​高​风​险​操​作​将​自​动​执​行​）​，​点​击​切​换
+			 */
+			permission_full_access_tip: string
 			/**
 			 * ⚠​️​ ​已​达​单​次​最​大​操​作​限​制​ ​(​{​c​o​u​n​t​}​ ​轮​)​，​已​自​动​暂​停​。​请​确​认​当​前​进​度​，​或​在​输​入​框​中​输​入​“​继​续​”​以​继​续​推​进​。
 			 * @param {number} count
 			 */
 			iteration_limit_reached: RequiredParams<'count'>
-			/**
-			 * 恢​复​人​工​确​认
-			 */
-			disable_trust_mode: string
 			/**
 			 * 关​联​本​地​项​目
 			 */
@@ -31946,25 +31958,37 @@ export type TranslationFunctions = {
 			 */
 			scroll_to_bottom: () => LocalizedString
 			/**
-			 * 完全信任
+			 * 权限模式
 			 */
-			trust_mode: () => LocalizedString
+			permission_mode: () => LocalizedString
 			/**
-			 * 开启后完全信任 AI，自动批准并执行所有高风险操作（如清空画布、批量删除、终端命令等），无需每次手动确认
+			 * 请求批准
 			 */
-			trust_mode_tip: () => LocalizedString
+			permission_request_approval: () => LocalizedString
 			/**
-			 * 完全信任模式生效中：高风险操作将自动执行
+			 * 高风险操作执行前先请求确认
 			 */
-			trust_mode_active_hint: () => LocalizedString
+			permission_request_approval_desc: () => LocalizedString
+			/**
+			 * 完全访问
+			 */
+			permission_full_access: () => LocalizedString
+			/**
+			 * 高风险操作自动批准并执行
+			 */
+			permission_full_access_desc: () => LocalizedString
+			/**
+			 * 当前权限：请求批准（高风险操作执行前需确认），点击切换
+			 */
+			permission_request_approval_tip: () => LocalizedString
+			/**
+			 * 当前权限：完全访问（高风险操作将自动执行），点击切换
+			 */
+			permission_full_access_tip: () => LocalizedString
 			/**
 			 * ⚠️ 已达单次最大操作限制 ({count} 轮)，已自动暂停。请确认当前进度，或在输入框中输入“继续”以继续推进。
 			 */
 			iteration_limit_reached: (arg: { count: number }) => LocalizedString
-			/**
-			 * 恢复人工确认
-			 */
-			disable_trust_mode: () => LocalizedString
 			/**
 			 * 关联本地项目
 			 */
