@@ -19,7 +19,7 @@ log = { workspace = true }
 thiserror = { workspace = true }
 http = { workspace = true }
 chrono = { workspace = true }
-evalexpr = "11.0.0"
+evalexpr = "14"
 regex = { workspace = true }
 serde_json_path = "0.7"
 # TLS 依赖（用于 tls_skip_verify 的自定义 ClientConfig）
