@@ -20,6 +20,7 @@ import {
 } from '@/lib/imageUtils';
 import { getLL } from '@/i18n/i18n-lazy';
 import { AIProviderSelect } from './AIProviderSelect';
+import { AITrustModeSelect } from './AITrustModeSelect';
 import type { AIWorkspaceContext } from '@/types/ai';
 import type { AIProviderConfig } from '@/types/ai';
 
@@ -358,6 +359,8 @@ export const AICopilotInput = memo(function AICopilotInput({
             >
               <ImageIcon className="h-3.5 w-3.5" />
             </Button>
+            {/* 权限模式（请求批准 / 完全访问） */}
+            <AITrustModeSelect />
             {attachedImages.length > 0 && (
               <span className="text-[10px] text-muted-foreground shrink-0">
                 {ll.ai.copilot.image_attached({ count: attachedImages.length })}

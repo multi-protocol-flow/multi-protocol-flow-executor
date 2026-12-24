@@ -181,35 +181,57 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     expect(screen.getByText(ll.ai.copilot.steer_badge())).toBeInTheDocument();
   });
 
-  it('5. 完全信任模式 (Trust Mode) 开关切换与提示横幅', async () => {
+  it('5. 权限模式选择器位于输入框工具栏，可在请求批准与完全访问间切换', async () => {
     const ll = getLL();
     await act(async () => {
       useAIStore.setState({ isCopilotOpen: true, alwaysTrustHighRisk: false });
     });
 
-    const { rerender } = render(<AICopilotPanel />);
+    const { container } = render(<AICopilotPanel />);
 
-    const trustBtn = screen.getByTitle(ll.ai.copilot.trust_mode_tip());
-    expect(trustBtn).toBeInTheDocument();
-    expect(screen.queryByText(ll.ai.copilot.trust_mode_active_hint())).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: ll.ai.copilot.permission_mode() });
+    expect(trigger).toBeInTheDocument();
+    // 控件位于输入框底部工具栏，不再占用面板顶部标题栏
+    expect(trigger.closest('footer')).not.toBeNull();
+    expect(container.querySelector('header')?.contains(trigger)).toBe(false);
+    expect(trigger).toHaveAttribute('title', ll.ai.copilot.permission_request_approval_tip());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    // 点击开启完全信任模式
+    // 点击感叹号按钮展开权限选择菜单
     await act(async () => {
-      fireEvent.click(trustBtn);
+      fireEvent.click(trigger);
+    });
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const requestOption = screen.getByRole('option', {
+      name: new RegExp(ll.ai.copilot.permission_request_approval()),
+    });
+    const fullAccessOption = screen.getByRole('option', {
+      name: new RegExp(ll.ai.copilot.permission_full_access()),
+    });
+    expect(requestOption).toHaveAttribute('aria-selected', 'true');
+    expect(fullAccessOption).toHaveAttribute('aria-selected', 'false');
+
+    // 选择完全访问
+    await act(async () => {
+      fireEvent.click(fullAccessOption);
     });
     expect(useAIStore.getState().alwaysTrustHighRisk).toBe(true);
+    expect(trigger).toHaveAttribute('title', ll.ai.copilot.permission_full_access_tip());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    rerender(<AICopilotPanel />);
-    // 出现生效横幅与禁用按钮
-    expect(screen.getByText(ll.ai.copilot.trust_mode_active_hint())).toBeInTheDocument();
-    const disableBtn = screen.getByText(ll.ai.copilot.disable_trust_mode());
-    expect(disableBtn).toBeInTheDocument();
-
-    // 点击禁用按钮
+    // 再次展开并切回请求批准
     await act(async () => {
-      fireEvent.click(disableBtn);
+      fireEvent.click(trigger);
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('option', {
+          name: new RegExp(ll.ai.copilot.permission_request_approval()),
+        }),
+      );
     });
     expect(useAIStore.getState().alwaysTrustHighRisk).toBe(false);
+    expect(trigger).toHaveAttribute('title', ll.ai.copilot.permission_request_approval_tip());
   });
 
   it('6. 输入 / 弹出斜杠指令浮层菜单，支持点击与选择执行', async () => {

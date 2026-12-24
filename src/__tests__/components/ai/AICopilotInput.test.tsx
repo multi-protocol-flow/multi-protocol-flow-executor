@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { AICopilotInput } from '@/components/ai/AICopilotInput';
 import { useSettingsStore } from '@/stores/settings';
+import { useAIStore } from '@/stores/ai';
+import { getLL } from '@/i18n/i18n-lazy';
 import type { AIProviderConfig } from '@/types/ai';
 
 describe('AICopilotInput', () => {
@@ -87,5 +89,39 @@ describe('AICopilotInput', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
     expect(handleSend).toHaveBeenCalledWith('分析当前流程', undefined);
+  });
+
+  it('3. 输入框工具栏提供权限模式选择器，可切换请求批准与完全访问', () => {
+    const ll = getLL();
+    useAIStore.setState({ alwaysTrustHighRisk: false });
+
+    render(
+      <AICopilotInput
+        activeProvider={mockProvider}
+        isGenerating={false}
+        onSendMessage={vi.fn()}
+        onStopGeneration={vi.fn()}
+        onSelectWorkspaceFolder={vi.fn()}
+        onUnlinkWorkspace={vi.fn()}
+      />
+    );
+
+    const trigger = screen.getByRole('button', { name: ll.ai.copilot.permission_mode() });
+    expect(trigger).toHaveAttribute('title', ll.ai.copilot.permission_request_approval_tip());
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('listbox', { name: ll.ai.copilot.permission_mode() })).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('option', { name: new RegExp(ll.ai.copilot.permission_full_access()) }),
+    );
+    expect(useAIStore.getState().alwaysTrustHighRisk).toBe(true);
+    expect(trigger).toHaveAttribute('title', ll.ai.copilot.permission_full_access_tip());
+    expect(screen.queryByRole('listbox', { name: ll.ai.copilot.permission_mode() })).not.toBeInTheDocument();
+
+    // 恢复默认，避免持久化影响其他测试
+    act(() => {
+      useAIStore.getState().setAlwaysTrustHighRisk(false);
+    });
   });
 });
