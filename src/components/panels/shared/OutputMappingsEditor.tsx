@@ -2,7 +2,7 @@
  * 共享输出映射编辑器组件
  * 从 HttpConfig.tsx 提取的通用 output_mapping 编辑 UI
  */
-import { useFieldArray, type Control, type FieldErrors, type FieldError, type UseFormWatch, type UseFormRegister } from 'react-hook-form';
+import { useFieldArray, type Control, type FieldErrors, type FieldError, type FieldValues, type UseFormWatch, type UseFormRegister } from 'react-hook-form';
 import { useCallback, useEffect, useRef } from 'react';
 import { Plus, Trash2, ArrowRightFromLine, Info } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -10,19 +10,15 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { getLL } from '@/i18n/i18n-lazy';
 
-export interface OutputMappingsEditorProps {
+export interface OutputMappingsEditorProps<TFieldValues extends FieldValues = FieldValues> {
   /** react-hook-form control */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  control: Control<any>;
+  control: Control<TFieldValues>;
   /** react-hook-form errors */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  errors: FieldErrors<any>;
+  errors: FieldErrors<TFieldValues>;
   /** react-hook-form watch */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  watch: UseFormWatch<any>;
+  watch: UseFormWatch<TFieldValues>;
   /** react-hook-form register */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  register: UseFormRegister<any>;
+  register: UseFormRegister<TFieldValues>;
   /** 保存数据回调（字段变更时触发） */
   saveData: () => void;
   /** JSONPath 预设列表 */
@@ -37,7 +33,7 @@ export interface OutputMappingsEditorProps {
  * 允许用户添加、删除、编辑 output_mapping 条目。
  * 每个映射包含 source (JSONPath)、target (变量名)、description (说明)。
  */
-export function OutputMappingsEditor({
+export function OutputMappingsEditor<TFieldValues extends FieldValues = FieldValues>({
   control,
   errors,
   watch,
@@ -45,9 +41,14 @@ export function OutputMappingsEditor({
   saveData,
   jsonPathPresets,
   defaultSource = '$.status',
-}: OutputMappingsEditorProps) {
+}: OutputMappingsEditorProps<TFieldValues>) {
+  // 组件跨任意表单结构复用：对外按调用方的 TFieldValues 约束，内部按宽松类型操作字段路径
+  const looseControl = control as unknown as Control<any>;
+  const looseWatch = watch as unknown as UseFormWatch<any>;
+  const looseRegister = register as unknown as UseFormRegister<any>;
+  const looseErrors = errors as unknown as FieldErrors<any>;
   const { fields, append, remove } = useFieldArray({
-    control,
+    control: looseControl,
     name: 'output_mappings' as never,
   });
 
@@ -83,7 +84,7 @@ export function OutputMappingsEditor({
   }, [remove, safeSetTimeout, saveData]);
 
   // 监听当前映射值
-  const outputMappingsList = watch('output_mappings') || [];
+  const outputMappingsList = looseWatch('output_mappings') || [];
   const panelsLL = getLL().panels;
 
   return (
@@ -116,7 +117,7 @@ export function OutputMappingsEditor({
           </div>
         ) : (
           fields.map((field, index) => {
-            const mappingErrors = (errors.output_mappings as Array<Record<string, FieldError>> | undefined)?.[index];
+            const mappingErrors = (looseErrors.output_mappings as Array<Record<string, FieldError>> | undefined)?.[index];
             const targetError = mappingErrors?.target;
             const sourceError = mappingErrors?.source;
 
@@ -132,7 +133,7 @@ export function OutputMappingsEditor({
                 {/* 第一行：变量名 + 删除按钮 */}
                 <div className="flex items-center gap-2">
                   <Input
-                    {...register(`output_mappings.${index}.target`)}
+                    {...looseRegister(`output_mappings.${index}.target`)}
                     placeholder={panelsLL.mappingTargetPlaceholder()}
                     className={`h-8 flex-1 font-mono text-xs ${targetError || hasDuplicate ? 'border-rose-500 focus-visible:ring-rose-500' : ''}`}
                   />
@@ -150,7 +151,7 @@ export function OutputMappingsEditor({
                 {/* 第二行：源字段 */}
                 <div className="relative">
                   <Input
-                    {...register(`output_mappings.${index}.source`)}
+                    {...looseRegister(`output_mappings.${index}.source`)}
                     placeholder={panelsLL.mappingSourcePlaceholder()}
                     className={`h-8 w-full font-mono text-xs ${sourceError ? 'border-rose-500 focus-visible:ring-rose-500' : ''}`}
                     list={`jsonpath-presets-${index}`}
@@ -175,7 +176,7 @@ export function OutputMappingsEditor({
 
                 {/* 第三行：说明 */}
                 <Input
-                  {...register(`output_mappings.${index}.description`)}
+                  {...looseRegister(`output_mappings.${index}.description`)}
                   placeholder={panelsLL.descriptionOptional()}
                   className="h-8 w-full text-xs"
                 />
