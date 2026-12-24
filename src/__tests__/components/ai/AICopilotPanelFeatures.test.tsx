@@ -448,6 +448,11 @@ describe('AICopilotPanel UI & Execution Enhancements', () => {
     });
     Object.defineProperty(scroller, 'scrollTo', { configurable: true, value: scrollTo });
 
+    // 冲刷挂载时排的自动滚动 rAF：否则它会延后到后面的 await 才执行，把 scrollTop 改成 scrollHeight
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+
     // 初始位于底部
     scroller.scrollTop = 700;
     await act(async () => {
