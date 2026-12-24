@@ -25,9 +25,10 @@ vi.mock('@/lib/platform', () => ({
 // Mock Tauri API
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
-  Channel: vi.fn().mockImplementation(() => ({
-    onmessage: null,
-  })),
+  // Channel 会被 `new Channel()` 构造，mock 实现必须是可构造的 function（不是箭头函数）
+  Channel: vi.fn().mockImplementation(function () {
+    return { onmessage: null };
+  }),
 }));
 
 // 测试用的流程数据
@@ -311,7 +312,7 @@ describe('Tauri IPC flow.ts 服务', () => {
       type ChannelWithOnmessage = { onmessage: ((event: unknown) => void) | null };
       const capturedOnmessages: ((event: unknown) => void)[] = [];
 
-      vi.mocked(Channel).mockImplementation(() => {
+      vi.mocked(Channel).mockImplementation(function () {
         let _cb: ((event: unknown) => void) | null = null;
         const channel = {
           set onmessage(cb: ((event: unknown) => void) | null) {

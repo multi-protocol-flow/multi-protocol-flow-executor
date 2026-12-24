@@ -20,9 +20,10 @@ const mockInvoke = vi.fn();
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
-  Channel: vi.fn().mockImplementation(() => ({
-    onmessage: null,
-  })),
+  // Channel 会被 `new Channel()` 构造，mock 实现必须是可构造的 function（不是箭头函数）
+  Channel: vi.fn().mockImplementation(function () {
+    return { onmessage: null };
+  }),
 }));
 
 // 测试用流程对象
