@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`save_response_media` IPC Command**: Media saving runs in the host (webview `fetch` is CORS-blocked, cross-origin `<a download>` is ignored): `Url` sources are downloaded via reqwest with a 512 MB cap, `DataUrl` sources are base64-decoded, `Body` sources are written as text. Files are written to the path chosen in the system dialog, with automatic `stem-1.ext` de-duplication, followed by a "reveal in file manager" toast action; browsers fall back to Blob + `<a download>`.
 
 ### Changed
+- **AI Permission Mode Selector in Composer**: The built-in AI agent's Full Trust toggle moved from the panel header (and its active-mode banner) into the composer input footer as a compact exclamation-mark (`!`) button. Clicking it opens a "Request approval / Full access" menu, removing top-bar crowding while keeping the same persisted `alwaysTrustHighRisk` setting and host trust sync.
 - **Statistics Ignore Inline Media**: `FlowStatistics::estimate_json_size` skips the `media` key, so output-size statistics no longer jump by an order of magnitude when a response inlines a multi-megabyte base64 payload.
 - **CSP Media Sources**: `img-src` relaxed to `'self' data: http: https:` and a `media-src "'self' data: http: https:"` directive added, so previews and `<video>` playback work inside the Tauri webview for both remote and local/LAN media origins (matching the existing `connect-src`). `script-src` / `frame-src` / `connect-src` unchanged.
 
