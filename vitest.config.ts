@@ -4,6 +4,25 @@ import path from 'path'
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    // 限制 dep-scan 范围，避免扫到 src-tauri/target/ 下数万 Rust 产物触发 EMFILE
+    entries: ['src/**/*.{ts,tsx,mts,cts}'],
+  },
+  server: {
+    watch: {
+      ignored: [
+        '**/src-tauri/target/**',
+        '**/plugins/**/target/**',
+        '**/plugins/**/node_modules/**',
+        '**/plugins/**/dist*/**',
+        '**/.git/**',
+        '**/node_modules/**',
+        '**/website/**',
+        '**/echo/**',
+        '**/**.mpf',
+      ],
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

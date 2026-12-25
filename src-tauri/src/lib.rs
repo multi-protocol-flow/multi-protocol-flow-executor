@@ -18,6 +18,7 @@ pub mod gui_ipc;
 mod plugin_protocol;
 mod tauri_adapters;
 mod tauri_commands;
+pub mod workspace_commands;
 pub mod ai_commands;
 pub mod updater;
 
@@ -36,6 +37,10 @@ pub use flow_engine::storage::{
 pub use ai_commands::{
     ai_agent_resolve, ai_agent_set_trust, ai_agent_start, ai_agent_steer, ai_agent_stop,
     ai_agent_tool_result, ai_compact, ai_fetch_models, ai_test_connection, AiRunRegistry,
+};
+pub use workspace_commands::{
+    create_workspace, delete_workspace, get_workspace_state, switch_workspace, update_workspace,
+    ActiveWorkspaceState, WorkspaceState,
 };
 pub use tauri_commands::{
     ai_execute_command,
@@ -232,19 +237,67 @@ fn resolve_plugin_dir(app: &tauri::AppHandle) -> (PathBuf, crate::tauri_commands
         .unwrap_or_else(|| PathBuf::from("plugins"));
     (dir, PluginDirSource::Default)
 }
-/// 解析流程存储目录：设置文件 `flowsDir`，缺省为应用数据目录下 `flows`
-///
-/// 与前端 `flowStorage.getFlowsDir()` 使用完全相同的来源与回退：
-/// 设置项 → `get_app_data_dir()/flows`。注意应用数据目录由 Tauri 依据 identifier
-/// 生成（`.../com.multi-protocol-flow-executor`），与引擎内硬编码的默认数据目录
-/// 不同，因此这里必须显式回退到应用的 app_data_dir，否则会出现
-/// 「前端列表可见、执行期按 ID 找不到子流程」。
-pub(crate) fn resolve_flows_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let configured = app.store("store/settings.bin").ok().and_then(|store| {
+/// 读取设置 store 中的字符串配置（不存在/空白视为未配置）
+fn read_settings_string(app: &tauri::AppHandle, key: &str) -> Option<String> {
+    app.store("store/settings.bin").ok().and_then(|store| {
         store
-            .get("flowsDir")
-            .and_then(|v| v.as_str().map(String::from))
-    });
+            .get(key)
+            .and_then(|v| v.as_str().map(|s| s.to_string()))
+    })
+}
+
+/// 从旧设置迁移生成默认工作区的路径种子
+///
+/// 读取 `store/settings.bin` 的 `flowsDir` / `environmentsDir` / `reportDir`；
+/// 与历史回退规则一致：flows 缺省 `<app_data>/flows`，reports 缺省
+/// `<app_data>/reports`，environments 缺省 `<flows>/environments`。
+pub(crate) fn workspace_seed_from_settings(
+    app: &tauri::AppHandle,
+) -> Result<flow_engine::workspace_registry::WorkspaceSeed, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("failed to get app data dir: {e}"))?;
+    let configured_flows = read_settings_string(app, "flowsDir");
+    let flows = resolve_flows_dir_from(configured_flows.as_deref(), Some(app_data.clone()))
+        .ok_or_else(|| "failed to resolve flows directory".to_string())?;
+    let configured_envs = read_settings_string(app, "environmentsDir");
+    let environments =
+        resolve_environments_dir_from(configured_envs.as_deref(), Some(flows.clone()))
+            .unwrap_or_else(|| flows.join("environments"));
+    let configured_reports = read_settings_string(app, "reportDir");
+    let reports = configured_reports
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app_data.join("reports"));
+    Ok(flow_engine::workspace_registry::WorkspaceSeed {
+        flows_dir: flows.to_string_lossy().to_string(),
+        environments_dir: environments.to_string_lossy().to_string(),
+        reports_dir: reports.to_string_lossy().to_string(),
+    })
+}
+
+/// 确保工作区注册表存在并返回当前激活工作区
+pub(crate) fn ensure_workspace_registry(
+    app: &tauri::AppHandle,
+) -> Result<flow_engine::workspace_registry::Workspace, String> {
+    let seed = workspace_seed_from_settings(app)?;
+    let registry = flow_engine::workspace_registry::ensure_registry(&seed)?;
+    Ok(flow_engine::workspace_registry::active_workspace_from(
+        &registry,
+    ))
+}
+
+/// 解析流程存储目录：优先使用托管状态中的当前工作区
+///
+/// 托管状态尚未注册时（测试 / 非常规入口）回退到旧设置解析逻辑。
+pub(crate) fn resolve_flows_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(state) = app.try_state::<workspace_commands::ActiveWorkspaceState>() {
+        return Some(PathBuf::from(state.current().flows_dir));
+    }
+    let configured = read_settings_string(app, "flowsDir");
     resolve_flows_dir_from(configured.as_deref(), app.path().app_data_dir().ok())
 }
 
@@ -268,13 +321,12 @@ pub(crate) fn sync_flows_dir_override(app: &tauri::AppHandle) {
     flow_engine::storage::set_flows_dir_override(resolve_flows_dir(app));
 }
 
-/// 解析当前生效的环境保存目录
+/// 解析当前生效的环境保存目录：优先使用托管状态中的当前工作区
 pub(crate) fn resolve_environments_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let configured = app.store("store/settings.bin").ok().and_then(|store| {
-        store
-            .get("environmentsDir")
-            .and_then(|v| v.as_str().map(String::from))
-    });
+    if let Some(state) = app.try_state::<workspace_commands::ActiveWorkspaceState>() {
+        return Some(PathBuf::from(state.current().environments_dir));
+    }
+    let configured = read_settings_string(app, "environmentsDir");
     resolve_environments_dir_from(configured.as_deref(), resolve_flows_dir(app))
 }
 
@@ -518,6 +570,10 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // 工作区注册表（首次启动从旧设置迁移出 default 工作区），并登记到托管状态
+            let active_workspace = ensure_workspace_registry(app.handle())?;
+            app.manage(workspace_commands::ActiveWorkspaceState::new(active_workspace));
+
             // 读取宿主当前 UI 语言（store/settings.bin 的 locale 键），注入插件进程。
             // 语言在插件 spawn 时固定；宿主切换语言后需重启或重新加载插件才生效。
             let host_locale = match app.store("store/settings.bin") {
@@ -626,6 +682,12 @@ pub fn run() {
             get_stress_report_markdown,
             export_stress_report_html,
             get_app_data_dir,
+            // 工作区命令
+            get_workspace_state,
+            create_workspace,
+            update_workspace,
+            delete_workspace,
+            switch_workspace,
             open_directory,
             reveal_in_file_manager,
             start_debug,

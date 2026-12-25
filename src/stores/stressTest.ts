@@ -4,6 +4,7 @@
  * 管理压力测试的配置、进度和报告状态
  */
 import { create } from 'zustand';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type {
   StressTestStatus,
   StressTestConfig,
@@ -274,3 +275,7 @@ export const selectStressTestProgressHistory = (state: StressTestState) => state
 
 /** 选择压测报告历史列表 */
 export const selectStressTestHistory = (state: StressTestState) => state.history;
+
+onWorkspaceChanged(() => {
+  useStressTestStore.getState().reset();
+});

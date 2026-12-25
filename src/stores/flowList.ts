@@ -2,6 +2,7 @@
  * 流程列表状态管理
  */
 import { create } from 'zustand';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 
 /** 流程元数据（用于列表展示） */
 export interface FlowMetadata {
@@ -215,3 +216,7 @@ export const selectFlows = (state: FlowListState) => state.flows;
 export const selectIsLoading = (state: FlowListState) => state.isLoading;
 /** 选择搜索关键词 */
 export const selectSearchKeyword = (state: FlowListState) => state.searchKeyword;
+
+onWorkspaceChanged(() => {
+  useFlowListStore.getState().reset();
+});

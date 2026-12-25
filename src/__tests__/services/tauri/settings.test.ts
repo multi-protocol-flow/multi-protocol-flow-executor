@@ -41,35 +41,30 @@ describe('Settings Mock Service', () => {
     it('返回默认设置（无存储数据时）', async () => {
       const settings = await loadSettings();
 
-      expect(settings.reportDir).toBe('~/.app/reports/');
       expect(settings.logDir).toBe('~/.app/logs/');
-      expect(settings.flowsDir).toBe('~/.app/flows/');
     });
 
-    it('返回已存储的设置', async () => {
+    it('返回已存储的全局设置', async () => {
+      localStorageMock.setItem('app-settings', JSON.stringify({
+        logDir: '/custom/logs/',
+      }));
+
+      const settings = await loadSettings();
+
+      expect(settings.logDir).toBe('/custom/logs/');
+    });
+
+    it('忽略旧的路径字段，仅保留全局 logDir', async () => {
       localStorageMock.setItem('app-settings', JSON.stringify({
         reportDir: '/custom/reports/',
-        logDir: '/custom/logs/',
         flowsDir: '/custom/flows/',
       }));
 
       const settings = await loadSettings();
 
-      expect(settings.reportDir).toBe('/custom/reports/');
-      expect(settings.logDir).toBe('/custom/logs/');
-      expect(settings.flowsDir).toBe('/custom/flows/');
-    });
-
-    it('部分设置使用默认值', async () => {
-      localStorageMock.setItem('app-settings', JSON.stringify({
-        reportDir: '/custom/reports/',
-      }));
-
-      const settings = await loadSettings();
-
-      expect(settings.reportDir).toBe('/custom/reports/');
+      expect(Object.prototype.hasOwnProperty.call(settings, 'reportDir')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(settings, 'flowsDir')).toBe(false);
       expect(settings.logDir).toBe('~/.app/logs/');
-      expect(settings.flowsDir).toBe('~/.app/flows/');
     });
 
     it('处理无效 JSON', async () => {
@@ -77,41 +72,28 @@ describe('Settings Mock Service', () => {
 
       const settings = await loadSettings();
 
-      expect(settings.reportDir).toBe('~/.app/reports/');
       expect(settings.logDir).toBe('~/.app/logs/');
     });
   });
 
   describe('saveSettings', () => {
-    it('保存单个设置', async () => {
-      await saveSettings({ reportDir: '/new/reports/' });
+    it('保存 logDir 设置', async () => {
+      await saveSettings({ logDir: '/new/logs/' });
 
       const stored = JSON.parse(localStorageMock.getItem('app-settings') || '{}');
-      expect(stored.reportDir).toBe('/new/reports/');
-    });
-
-    it('保存多个设置', async () => {
-      await saveSettings({
-        reportDir: '/new/reports/',
-        logDir: '/new/logs/',
-      });
-
-      const stored = JSON.parse(localStorageMock.getItem('app-settings') || '{}');
-      expect(stored.reportDir).toBe('/new/reports/');
       expect(stored.logDir).toBe('/new/logs/');
     });
 
     it('合并现有设置', async () => {
       localStorageMock.setItem('app-settings', JSON.stringify({
-        reportDir: '/old/reports/',
         logDir: '/old/logs/',
       }));
 
-      await saveSettings({ reportDir: '/new/reports/' });
+      await saveSettings({ theme: 'dark' });
 
       const stored = JSON.parse(localStorageMock.getItem('app-settings') || '{}');
-      expect(stored.reportDir).toBe('/new/reports/');
       expect(stored.logDir).toBe('/old/logs/');
+      expect(stored.theme).toBe('dark');
     });
   });
 

@@ -8819,6 +8819,111 @@ type RootTranslation = {
 		 * 标​签​过​多​时​自​动​折​行​，​全​部​可​见​无​需​滚​动
 		 */
 		tab_mode_wrap_desc: string
+		/**
+		 * 工​作​区
+		 */
+		workspace_section_title: string
+		/**
+		 * 当​前​工​作​区
+		 */
+		workspace_current: string
+		/**
+		 * 以​下​目​录​仅​作​用​于​当​前​工​作​区​。
+		 */
+		workspace_paths_note: string
+		/**
+		 * 应​用​日​志​为​全​局​共​享​，​不​随​工​作​区​切​换​。
+		 */
+		workspace_logs_note: string
+		/**
+		 * 新​建​工​作​区
+		 */
+		workspace_new: string
+		/**
+		 * 新​建​工​作​区
+		 */
+		workspace_create_title: string
+		/**
+		 * 工​作​区​用​于​隔​离​流​程​文​件​、​环​境​文​件​、​执​行​报​告​和​数​据​源​连​接​；​文​件​仍​保​留​在​磁​盘​原​位​置​。
+		 */
+		workspace_create_desc: string
+		/**
+		 * 名​称
+		 */
+		workspace_name: string
+		/**
+		 * 例​如​：​项​目​ ​A
+		 */
+		workspace_name_placeholder: string
+		/**
+		 * 流​程​目​录
+		 */
+		workspace_flows_dir: string
+		/**
+		 * 创​建
+		 */
+		workspace_create: string
+		/**
+		 * 删​除
+		 */
+		workspace_delete: string
+		/**
+		 * 删​除​工​作​区​？
+		 */
+		workspace_delete_confirm_title: string
+		/**
+		 * 仅​移​除​工​作​区​配​置​，​磁​盘​文​件​不​会​被​删​除​。
+		 */
+		workspace_delete_confirm_desc: string
+		/**
+		 * 删​除​工​作​区​失​败
+		 */
+		workspace_delete_failed: string
+		/**
+		 * 创​建​工​作​区​失​败
+		 */
+		workspace_create_failed: string
+		/**
+		 * 切​换​工​作​区​失​败
+		 */
+		workspace_switch_failed: string
+		/**
+		 * 存​在​未​保​存​的​修​改
+		 */
+		workspace_dirty_title: string
+		/**
+		 * 切​换​工​作​区​将​丢​弃​以​下​流​程​的​未​保​存​修​改​：​{​0​}
+		 * @param {unknown} 0
+		 */
+		workspace_dirty_desc: RequiredParams<'0'>
+		/**
+		 * 丢​弃​并​切​换
+		 */
+		workspace_discard_and_switch: string
+		/**
+		 * 当​前
+		 */
+		workspace_active_badge: string
+		/**
+		 * 选​择​工​作​区
+		 */
+		workspace_switch_placeholder: string
+		/**
+		 * 管​理​工​作​区
+		 */
+		workspace_manage: string
+		/**
+		 * 工​作​区​名​称​不​能​为​空
+		 */
+		workspace_name_required: string
+		/**
+		 * 流​程​目​录​不​能​为​空
+		 */
+		workspace_flows_dir_required: string
+		/**
+		 * 正​在​切​换​工​作​区​.​.​.
+		 */
+		workspace_switch_in_progress: string
 	}
 	plugins: {
 		/**
@@ -25140,6 +25245,110 @@ export type TranslationFunctions = {
 		 * 标签过多时自动折行，全部可见无需滚动
 		 */
 		tab_mode_wrap_desc: () => LocalizedString
+		/**
+		 * 工作区
+		 */
+		workspace_section_title: () => LocalizedString
+		/**
+		 * 当前工作区
+		 */
+		workspace_current: () => LocalizedString
+		/**
+		 * 以下目录仅作用于当前工作区。
+		 */
+		workspace_paths_note: () => LocalizedString
+		/**
+		 * 应用日志为全局共享，不随工作区切换。
+		 */
+		workspace_logs_note: () => LocalizedString
+		/**
+		 * 新建工作区
+		 */
+		workspace_new: () => LocalizedString
+		/**
+		 * 新建工作区
+		 */
+		workspace_create_title: () => LocalizedString
+		/**
+		 * 工作区用于隔离流程文件、环境文件、执行报告和数据源连接；文件仍保留在磁盘原位置。
+		 */
+		workspace_create_desc: () => LocalizedString
+		/**
+		 * 名称
+		 */
+		workspace_name: () => LocalizedString
+		/**
+		 * 例如：项目 A
+		 */
+		workspace_name_placeholder: () => LocalizedString
+		/**
+		 * 流程目录
+		 */
+		workspace_flows_dir: () => LocalizedString
+		/**
+		 * 创建
+		 */
+		workspace_create: () => LocalizedString
+		/**
+		 * 删除
+		 */
+		workspace_delete: () => LocalizedString
+		/**
+		 * 删除工作区？
+		 */
+		workspace_delete_confirm_title: () => LocalizedString
+		/**
+		 * 仅移除工作区配置，磁盘文件不会被删除。
+		 */
+		workspace_delete_confirm_desc: () => LocalizedString
+		/**
+		 * 删除工作区失败
+		 */
+		workspace_delete_failed: () => LocalizedString
+		/**
+		 * 创建工作区失败
+		 */
+		workspace_create_failed: () => LocalizedString
+		/**
+		 * 切换工作区失败
+		 */
+		workspace_switch_failed: () => LocalizedString
+		/**
+		 * 存在未保存的修改
+		 */
+		workspace_dirty_title: () => LocalizedString
+		/**
+		 * 切换工作区将丢弃以下流程的未保存修改：{0}
+		 */
+		workspace_dirty_desc: (arg0: unknown) => LocalizedString
+		/**
+		 * 丢弃并切换
+		 */
+		workspace_discard_and_switch: () => LocalizedString
+		/**
+		 * 当前
+		 */
+		workspace_active_badge: () => LocalizedString
+		/**
+		 * 选择工作区
+		 */
+		workspace_switch_placeholder: () => LocalizedString
+		/**
+		 * 管理工作区
+		 */
+		workspace_manage: () => LocalizedString
+		/**
+		 * 工作区名称不能为空
+		 */
+		workspace_name_required: () => LocalizedString
+		/**
+		 * 流程目录不能为空
+		 */
+		workspace_flows_dir_required: () => LocalizedString
+		/**
+		 * 正在切换工作区...
+		 */
+		workspace_switch_in_progress: () => LocalizedString
 	}
 	plugins: {
 		/**

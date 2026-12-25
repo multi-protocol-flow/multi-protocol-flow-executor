@@ -2,6 +2,7 @@
  * 执行状态和报告管理
  */
 import { create } from 'zustand';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type { ExecutionStatus, FlowExecutionReport, NodeExecutionReport } from '@/types';
 import type {
   ExecutionEvent,
@@ -738,3 +739,7 @@ export function buildLiveLoopSubFlowReport(
     statistics: { success_count: 0, failed_count: 0 },
   };
 }
+
+onWorkspaceChanged(() => {
+  useExecutionStore.getState().reset();
+});

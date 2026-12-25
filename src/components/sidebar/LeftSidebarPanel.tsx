@@ -7,6 +7,7 @@ import { Plus, FolderPlus, LocateFixed, PanelLeftClose } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CollapsiblePanel } from '@/components/ui/CollapsiblePanel';
 import { FlowListPanel } from '@/components/sidebar';
+import { WorkspaceSelector } from '@/components/sidebar/WorkspaceSelector';
 import { DataSourcePanel } from '@/components/sidebar/DataSourcePanel';
 import { EnvironmentPanel, EnvironmentPanelHeaderAction } from '@/components/sidebar/EnvironmentPanel';
 import { FlowNodeList } from '@/components/panels/FlowNodeList';
@@ -179,6 +180,7 @@ export const LeftSidebarPanel = memo(function LeftSidebarPanel() {
       className="h-full flex flex-col bg-background overflow-x-hidden overflow-y-auto scrollbar-thin"
       data-testid="sidebar-flow-list"
     >
+      <WorkspaceSelector />
       {/* ===== 顶部：流程列表（自动扩展填充剩余空间） ===== */}
       <CollapsiblePanel
         title={LL.flow.flow_list_title()}

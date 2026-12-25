@@ -128,7 +128,7 @@ CLI 实现位于 `crates/mpe-cli/src/`；`src-tauri/src/lib.rs` 通过 `pub use 
 - 无 `unwrap()` 生产代码（用 `?` 或 `expect`）
 - `missing_docs = "warn"`, `correctness = "deny"`
 - Clippy: all/style/complexity/perf = warn, `too_many_arguments`/`type_complexity` = allow
-- 格式化: `cargo fmt`, edition 2021, min rust 1.85.0（受 reqwest 0.13 / clap 4.6 等直接依赖的 MSRV 约束）
+- 格式化: `cargo fmt`, edition 2021, min rust 1.89.0（受 zip 9 的 MSRV 约束）
 - 7 个协议 crate 均为可选 feature (`protocol-*`)，默认 `all-protocols` 启用
 ### 发布与更新说明 (Release & Changelog)
 

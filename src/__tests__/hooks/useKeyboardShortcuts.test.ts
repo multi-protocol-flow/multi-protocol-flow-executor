@@ -2,6 +2,7 @@
  * useKeyboardShortcuts Hook 测试
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import * as stores from '@/stores';
@@ -56,11 +57,16 @@ vi.mock('sonner', () => ({
 }));
 
 describe('useKeyboardShortcuts', () => {
-  let addEventListenerSpy: ReturnType<typeof vi.spyOn>;
-  let removeEventListenerSpy: ReturnType<typeof vi.spyOn>;
+  let addEventListenerSpy: MockInstance<typeof window.addEventListener>;
+  let removeEventListenerSpy: MockInstance<typeof window.removeEventListener>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Vitest 5：restoreAllMocks 不再重置 vi.fn 的 mockReturnValue，需显式回到默认状态
+    vi.mocked(stores.useFlowStore).mockReturnValue({
+      selectedNodeId: null,
+      selectNode: mockSelectNode,
+    } as ReturnType<typeof stores.useFlowStore>);
     addEventListenerSpy = vi.spyOn(window, 'addEventListener');
     removeEventListenerSpy = vi.spyOn(window, 'removeEventListener');
   });
@@ -92,8 +98,8 @@ describe('useKeyboardShortcuts', () => {
 
   describe('Escape 键', () => {
     it('有选中节点时按 Escape 调用 selectNode(null)', () => {
-      // 重新 mock 以返回选中的节点
-      vi.mocked(stores.useFlowStore).mockReturnValue({
+      // 重新 mock 以返回选中的节点（仅本次 renderHook 生效，不依赖 afterEach 还原）
+      vi.mocked(stores.useFlowStore).mockReturnValueOnce({
         selectedNodeId: 'node-123',
         selectNode: mockSelectNode,
       } as ReturnType<typeof stores.useFlowStore>);
@@ -102,7 +108,7 @@ describe('useKeyboardShortcuts', () => {
 
       // 获取冒泡阶段的事件处理函数（第二个 keydown 监听器，非 capture）
       const bubbleHandler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       // 模拟 Escape 键，设置 target 为 document.body
@@ -117,7 +123,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'Escape' });
@@ -133,7 +139,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true });
@@ -148,7 +154,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'b', metaKey: true });
@@ -163,7 +169,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'b', ctrlKey: true });
@@ -181,7 +187,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'h', ctrlKey: true });
@@ -196,7 +202,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'h', metaKey: true });
@@ -213,7 +219,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'j', ctrlKey: true });
@@ -228,7 +234,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'j', metaKey: true });
@@ -245,7 +251,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'i', ctrlKey: true });
@@ -260,7 +266,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'i', metaKey: true });
@@ -275,7 +281,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'Process', code: 'KeyI', ctrlKey: true });
@@ -292,7 +298,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const inputElement = document.createElement('input');
@@ -308,7 +314,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const textareaElement = document.createElement('textarea');
@@ -324,7 +330,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const editableElement = document.createElement('div');
@@ -339,8 +345,8 @@ describe('useKeyboardShortcuts', () => {
     });
 
     it('在输入状态时 Escape 仍然可以取消选择', () => {
-      // 重新 mock 以返回选中的节点
-      vi.mocked(stores.useFlowStore).mockReturnValue({
+      // 重新 mock 以返回选中的节点（仅本次 renderHook 生效，不依赖 afterEach 还原）
+      vi.mocked(stores.useFlowStore).mockReturnValueOnce({
         selectedNodeId: 'node-456',
         selectNode: mockSelectNode,
       } as ReturnType<typeof stores.useFlowStore>);
@@ -348,7 +354,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const inputElement = document.createElement('input');
@@ -366,7 +372,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'b' });
@@ -381,7 +387,7 @@ describe('useKeyboardShortcuts', () => {
       renderHook(() => useKeyboardShortcuts());
 
       const handler = addEventListenerSpy.mock.calls
-        .filter((call) => call[0] === 'keydown' && !call[2])
+        .filter((call: unknown[]) => call[0] === 'keydown' && !call[2])
         [0]?.[1] as EventListener;
 
       const event = new KeyboardEvent('keydown', { key: 'x', ctrlKey: true });

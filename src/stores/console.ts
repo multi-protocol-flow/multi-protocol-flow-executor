@@ -3,6 +3,7 @@
  * 管理日志数组、过滤条件和搜索功能
  */
 import { create } from 'zustand';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type { LogEvent, LogLevel } from '@/types/events';
 
 export interface LogEntry extends LogEvent {
@@ -257,3 +258,7 @@ export const selectSearchKeyword = (state: ConsoleState) =>
 /** 选择选中的节点 */
 export const selectSelectedNode = (state: ConsoleState) =>
   state.filter.nodeUuid;
+
+onWorkspaceChanged(() => {
+  useConsoleStore.getState().reset();
+});

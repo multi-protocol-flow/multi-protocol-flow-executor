@@ -84,8 +84,8 @@ A workflow orchestration and execution engine with a visual editor and a scripta
 
 ### Requirements
 
-- **Rust** >= 1.85.0
-- **Node.js** >= 18 (`bun` also works)
+- **Rust** >= 1.89.0
+- **Node.js** >= 22.12 (`bun` also works)
 - A package manager: `pnpm` / `npm` / `bun`
 
 ### Install dependencies

@@ -39,6 +39,7 @@ i18n/
 - **新增翻译键三步走**：`en-US/<module>.ts` + `zh-CN/<module>.ts` + `i18n-types.ts`。缺一不可，否则编译或运行时出错。
 - **同步预加载**：`index.ts` 中 `loadLocale('zh-CN')` + `loadLocale('en-US')` 确保切换无延迟。新增 locale 必须同步注册。
 - **类型安全**：`i18n-types.ts` 由 typesafe-i18n 生成，手动编辑无效。通过 `npm run typecheck` 验证翻译类型匹配。
+- **代码生成必须用 `npm run typesafe-i18n`**：typesafe-i18n 5.x CLI 仍依赖 TypeScript 5 的 JS compiler API，根 `typescript` 为 7 时直接运行会报 `ts.createProgram is not a function`；脚本通过 `typescript5` npm alias 提供 TS 5（见 `scripts/i18n-codegen.mjs`）。
 - **翻译函数必须直接调用**：`ll.settings.tab_general()`。禁止可选调用与反射调用——`?.()`、`.call()`、`.apply()`、`.bind()` 一律禁止。也**不要**写 `?? 'Fallback'` 兜底：翻译键缺失是编译期类型错误，而空串不是 nullish，兜底根本不会生效。
 - **`build.target` 不得低于 `es2022`**（`vite.config.ts`）：目标含 Chrome ≤ 90 时 esbuild 会把 `?.()` 重写为 `.call()`，即使代码写法正确也会踩中 Proxy 陷阱（见下条）。
 
