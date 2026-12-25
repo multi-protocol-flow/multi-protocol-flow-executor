@@ -148,7 +148,7 @@ mod tests {
     async fn test_send_gui_command_mock_server() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         let listener = match TcpListener::bind("127.0.0.1:0").await {
             Ok(l) => l,

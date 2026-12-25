@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 #[tokio::test]
 async fn test_tool_bridge_unauthorized() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let executor = Arc::new(FlowExecutor::new());
     let handle = ToolBridgeServer::start(executor)
         .await
@@ -33,7 +33,7 @@ async fn test_tool_bridge_unauthorized() {
 #[tokio::test]
 async fn test_tool_bridge_not_found_route() {
     let executor = Arc::new(FlowExecutor::new());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let handle = ToolBridgeServer::start(executor)
         .await
         .expect("Failed to start ToolBridgeServer");
@@ -54,7 +54,7 @@ async fn test_tool_bridge_not_found_route() {
 #[tokio::test]
 async fn test_tool_bridge_execute_script_success() {
     let executor = Arc::new(FlowExecutor::new());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let handle = ToolBridgeServer::start(executor)
         .await
         .expect("Failed to start ToolBridgeServer");
@@ -98,7 +98,7 @@ async fn test_tool_bridge_execute_script_success() {
 #[tokio::test]
 async fn test_tool_bridge_execute_error_recovery() {
     let executor = Arc::new(FlowExecutor::new());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let handle = ToolBridgeServer::start(executor)
         .await
         .expect("Failed to start ToolBridgeServer");

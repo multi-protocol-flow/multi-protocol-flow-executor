@@ -1205,7 +1205,7 @@ pub fn run_cli() -> i32 {
 
     // 安装 rustls CryptoProvider（HTTP/gRPC TLS 需要）
     // 必须在任何 TLS 连接创建之前调用
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,

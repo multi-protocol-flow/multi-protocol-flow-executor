@@ -513,7 +513,7 @@ fn build_node_registry_state(
 pub fn run() {
     // 安装 rustls CryptoProvider（HTTP/gRPC TLS 需要）
     // rustls 0.23+ 要求显式选择加密后端
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
