@@ -4,6 +4,7 @@
  * 包含心跳超时检测、命令超时检测和状态回滚机制
  */
 import { create } from 'zustand';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type { DebugStatus, PauseReason, ExecutionStackEntry, DebugEvent, DebugCallFrame, GrpcConnectionInfo, GrpcMethodCallRecord, GrpcRealtimeStreamMessage, GrpcRealtimeStreamError } from '@/types/debug';
 import type { FlowExecutionReport, NodeExecutionReport } from '@/types/report';
 import { DEBUG_HEALTH_CONFIG } from '@/types/debug';
@@ -1083,3 +1084,7 @@ export const selectIngressListeningPort = (state: DebugState) => state.ingressLi
 /** 选择 Ingress 调试是否处于就绪等待外部请求状态（端口在监听中，且尚未进入单步运行或断点暂停态） */
 export const selectIsIngressDebugWaiting = (state: DebugState) =>
   state.ingressListeningPort !== null && (state.status === 'idle' || state.status === 'ended');
+
+onWorkspaceChanged(() => {
+  useDebugStore.getState().reset();
+});

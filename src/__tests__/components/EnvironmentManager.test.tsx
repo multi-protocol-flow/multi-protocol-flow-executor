@@ -15,6 +15,7 @@ import { useUIStore } from '@/stores/ui';
 import { useEnvironmentStore } from '@/stores/environment';
 import { environmentStorageMock } from '@/services/storage/environmentStorage.mock';
 import { switchLocale } from '@/i18n';
+import { scopedStorageKey } from '@/lib/workspaceScope';
 import type { Flow } from '@/types/flow';
 
 describe('EnvironmentManagerDialog', () => {
@@ -137,7 +138,9 @@ describe('EnvironmentManagerDialog', () => {
       name: 'dev',
       variables: { A: 1, API_HOST: 'https://dev.api' },
     });
-    // 直接注入激活名，且不预加载列表（列表在弹窗挂载时才由弹窗拉取）
+    // 直接注入激活名，且不预加载列表（列表在弹窗挂载时才由弹窗拉取）。
+    // loadEnvironments 以工作区作用域的 localStorage 为激活名来源，需同步写入。
+    localStorage.setItem(scopedStorageKey('mpe-active-environment'), 'dev');
     useEnvironmentStore.setState({ activeEnvironmentName: 'dev' });
     useUIStore.setState({ environmentManagerContext: 'canvas' });
 

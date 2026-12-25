@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand';
 import { getLL } from '@/i18n/i18n-lazy';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type {
   DatasetExecutionReport,
   DatasetEvent,
@@ -271,3 +272,7 @@ export const selectError = (state: DatasetExecutionState) => state.error;
 
 /** 选择报告历史列表 */
 export const selectHistory = (state: DatasetExecutionState) => state.history;
+
+onWorkspaceChanged(() => {
+  useDatasetExecutionStore.getState().reset();
+});

@@ -6,12 +6,24 @@
 import { create } from 'zustand';
 import type { EnvironmentMetadata, EnvironmentSet } from '@/types/environment';
 import { environmentStorage } from '@/services/storage/environmentStorage';
+import {
+  getWorkspaceScope,
+  onWorkspaceChanged,
+  scopedStorageKey,
+} from '@/lib/workspaceScope';
 
 const ACTIVE_ENV_STORAGE_KEY = 'mpe-active-environment';
 
 function getStoredActiveEnvName(): string | null {
   try {
-    return localStorage.getItem(ACTIVE_ENV_STORAGE_KEY);
+    const key = scopedStorageKey(ACTIVE_ENV_STORAGE_KEY);
+    const stored = localStorage.getItem(key);
+    if (stored !== null) return stored;
+    // 默认工作区迁移：沿用旧版未分作用域的激活环境
+    if (getWorkspaceScope()?.id === 'default') {
+      return localStorage.getItem(ACTIVE_ENV_STORAGE_KEY);
+    }
+    return null;
   } catch {
     return null;
   }
@@ -19,10 +31,11 @@ function getStoredActiveEnvName(): string | null {
 
 function setStoredActiveEnvName(name: string | null): void {
   try {
+    const key = scopedStorageKey(ACTIVE_ENV_STORAGE_KEY);
     if (name) {
-      localStorage.setItem(ACTIVE_ENV_STORAGE_KEY, name);
+      localStorage.setItem(key, name);
     } else {
-      localStorage.removeItem(ACTIVE_ENV_STORAGE_KEY);
+      localStorage.removeItem(key);
     }
   } catch {
     // ignore
@@ -78,7 +91,7 @@ export const useEnvironmentStore = create<EnvironmentStore>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const list = await environmentStorage.listEnvironments();
-      const currentActive = get().activeEnvironmentName;
+      const currentActive = getStoredActiveEnvName();
       let activeData: EnvironmentSet | null = null;
 
       // 若当前激活环境存在于列表中，重新拉取其完整变量数据
@@ -88,17 +101,24 @@ export const useEnvironmentStore = create<EnvironmentStore>((set, get) => ({
         } catch {
           activeData = null;
         }
-      } else if (currentActive) {
-        // 若之前激活的环境已被删除，清除激活项
-        setStoredActiveEnvName(null);
-        set({ activeEnvironmentName: null, activeEnvironmentData: null });
+        set({
+          environments: list,
+          activeEnvironmentName: currentActive,
+          activeEnvironmentData: activeData,
+          isLoading: false,
+        });
+      } else {
+        if (currentActive) {
+          // 若之前激活的环境已被删除，清除激活项
+          setStoredActiveEnvName(null);
+        }
+        set({
+          environments: list,
+          activeEnvironmentName: null,
+          activeEnvironmentData: null,
+          isLoading: false,
+        });
       }
-
-      set({
-        environments: list,
-        activeEnvironmentData: activeData,
-        isLoading: false,
-      });
     } catch (e) {
       set({
         error: e instanceof Error ? e.message : String(e),
@@ -217,3 +237,14 @@ export const useEnvironmentStore = create<EnvironmentStore>((set, get) => ({
     setStoredActiveEnvName(null);
   },
 }));
+
+onWorkspaceChanged(async () => {
+  useEnvironmentStore.setState({
+    environments: [],
+    activeEnvironmentName: getStoredActiveEnvName(),
+    activeEnvironmentData: null,
+    isLoading: false,
+    error: null,
+  });
+  await useEnvironmentStore.getState().loadEnvironments();
+});

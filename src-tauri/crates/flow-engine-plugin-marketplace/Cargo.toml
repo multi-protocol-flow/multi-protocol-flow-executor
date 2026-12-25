@@ -20,7 +20,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 log = { workspace = true }
 tempfile = { workspace = true }
-zip = "9"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]

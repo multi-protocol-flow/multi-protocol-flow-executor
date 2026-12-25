@@ -13,6 +13,7 @@ export { usePluginsStore } from './plugins';
 export { useDatasourceStore, connectionFor, connectionsForDatasource } from './datasource';
 export { useAIStore } from './ai';
 export { useEnvironmentStore } from './environment';
+export { useWorkspaceStore } from './workspace';
 
 // Flow store selectors
 export {

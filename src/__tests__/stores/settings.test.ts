@@ -3,6 +3,8 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useSettingsStore } from '@/stores/settings';
+import { useWorkspaceStore } from '@/stores/workspace';
+import { setWorkspaceScope } from '@/lib/workspaceScope';
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -28,11 +30,14 @@ Object.defineProperty(window, 'localStorage', {
 describe('SettingsStore', () => {
   beforeEach(() => {
     localStorageMock.clear();
+    useWorkspaceStore.getState().reset();
+    setWorkspaceScope(null);
     // 重置 store 状态
     useSettingsStore.setState({
       reportDir: '',
       logDir: '',
       flowsDir: '',
+      environmentsDir: '',
       isLoading: true,
       error: null,
     });
@@ -71,9 +76,10 @@ describe('SettingsStore', () => {
 
       await useSettingsStore.getState().loadSettings();
 
-      expect(useSettingsStore.getState().reportDir).toBe('/custom/reports/');
+      // 路径由工作区提供（浏览器 mock 工作区默认值），旧 app-settings 路径字段不再生效
+      expect(useSettingsStore.getState().reportDir).toBe('~/.app/reports/');
       expect(useSettingsStore.getState().logDir).toBe('/custom/logs/');
-      expect(useSettingsStore.getState().flowsDir).toBe('/custom/flows/');
+      expect(useSettingsStore.getState().flowsDir).toBe('~/.app/flows/');
       expect(useSettingsStore.getState().isLoading).toBe(false);
       expect(useSettingsStore.getState().error).toBeNull();
     });
@@ -89,14 +95,14 @@ describe('SettingsStore', () => {
   });
 
   describe('setReportDir', () => {
-    it('更新 reportDir 并持久化', async () => {
+    it('更新 reportDir 并持久化到当前工作区', async () => {
+      await useSettingsStore.getState().loadSettings();
       await useSettingsStore.getState().setReportDir('/new/reports/');
 
       expect(useSettingsStore.getState().reportDir).toBe('/new/reports/');
 
-      // 验证已持久化
-      const stored = JSON.parse(localStorageMock.getItem('app-settings') || '{}');
-      expect(stored.reportDir).toBe('/new/reports/');
+      const workspaceState = JSON.parse(localStorageMock.getItem('mpe.mock.workspace') || '{}');
+      expect(workspaceState.workspaces[0].reportsDir).toBe('/new/reports/');
     });
   });
 
@@ -113,14 +119,15 @@ describe('SettingsStore', () => {
   });
 
   describe('setFlowsDir', () => {
-    it('更新 flowsDir 并持久化', async () => {
+    it('更新 flowsDir 并派生默认环境目录', async () => {
+      await useSettingsStore.getState().loadSettings();
       await useSettingsStore.getState().setFlowsDir('/new/flows/');
 
       expect(useSettingsStore.getState().flowsDir).toBe('/new/flows/');
+      expect(useSettingsStore.getState().environmentsDir).toBe('/new/flows/environments');
 
-      // 验证已持久化
-      const stored = JSON.parse(localStorageMock.getItem('app-settings') || '{}');
-      expect(stored.flowsDir).toBe('/new/flows/');
+      const workspaceState = JSON.parse(localStorageMock.getItem('mpe.mock.workspace') || '{}');
+      expect(workspaceState.workspaces[0].flowsDir).toBe('/new/flows/');
     });
   });
 

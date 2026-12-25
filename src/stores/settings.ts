@@ -10,6 +10,8 @@ import { isTauriEnv } from '@/lib/platform';
 import { notifyError } from '@/lib/notify';
 import { getLL } from '@/i18n/i18n-lazy';
 import { DEFAULT_MCP_PORT } from '@/types/mcp';
+import { useWorkspaceStore } from '@/stores/workspace';
+import { getWorkspaceScope, onWorkspaceChanged } from '@/lib/workspaceScope';
 
 // 检测是否在 Tauri 环境中
 
@@ -61,11 +63,16 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     try {
       const service = await getSettingsService();
       const settings = await service.loadSettings();
+      if (!useWorkspaceStore.getState().activeWorkspaceId) {
+        await useWorkspaceStore.getState().load();
+      }
+      const wsState = useWorkspaceStore.getState();
+      const activeWorkspace = wsState.workspaces.find((w) => w.id === wsState.activeWorkspaceId);
       set({
-        reportDir: settings.reportDir,
+        reportDir: activeWorkspace?.reportsDir ?? '',
         logDir: settings.logDir,
-        flowsDir: settings.flowsDir,
-        environmentsDir: settings.environmentsDir ?? '',
+        flowsDir: activeWorkspace?.flowsDir ?? '',
+        environmentsDir: activeWorkspace?.environmentsDir ?? '',
         pluginDir: settings.pluginDir,
         pluginRegistryUrl: settings.pluginRegistryUrl,
         defaultExecutionTimeoutMs: settings.defaultExecutionTimeoutMs,
@@ -99,9 +106,13 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   setReportDir: async (dir: string) => {
     try {
-      const service = await getSettingsService();
-      await service.saveSettings({ reportDir: dir });
-      set({ reportDir: dir });
+      const scope = getWorkspaceScope();
+      if (!scope) throw new Error('no active workspace');
+      await useWorkspaceStore.getState().updateActiveWorkspacePaths({
+        flowsDir: scope.flowsDir,
+        environmentsDir: scope.environmentsDir,
+        reportsDir: dir,
+      });
     } catch (e) {
       set({ error: formatErrorMessage(e) });
     }
@@ -119,9 +130,17 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   setFlowsDir: async (dir: string) => {
     try {
-      const service = await getSettingsService();
-      await service.saveSettings({ flowsDir: dir });
-      set({ flowsDir: dir });
+      const scope = getWorkspaceScope();
+      if (!scope) throw new Error('no active workspace');
+      const normalize = (p: string) => p.replace(/[\\/]+$/, '');
+      const oldFlows = normalize(scope.flowsDir);
+      const env = normalize(scope.environmentsDir);
+      const envDerived = env === `${oldFlows}/environments` || env === `${oldFlows}\\environments`;
+      await useWorkspaceStore.getState().updateActiveWorkspacePaths({
+        flowsDir: dir,
+        environmentsDir: envDerived ? '' : scope.environmentsDir,
+        reportsDir: scope.reportsDir,
+      });
     } catch (e) {
       set({ error: formatErrorMessage(e) });
     }
@@ -129,9 +148,13 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   setEnvironmentsDir: async (dir: string) => {
     try {
-      const service = await getSettingsService();
-      await service.saveSettings({ environmentsDir: dir });
-      set({ environmentsDir: dir });
+      const scope = getWorkspaceScope();
+      if (!scope) throw new Error('no active workspace');
+      await useWorkspaceStore.getState().updateActiveWorkspacePaths({
+        flowsDir: scope.flowsDir,
+        environmentsDir: dir,
+        reportsDir: scope.reportsDir,
+      });
     } catch (e) {
       set({ error: formatErrorMessage(e) });
     }
@@ -393,3 +416,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 }));
+
+onWorkspaceChanged((scope) => {
+  useSettingsStore.setState({
+    flowsDir: scope.flowsDir,
+    environmentsDir: scope.environmentsDir,
+    reportDir: scope.reportsDir,
+  });
+});

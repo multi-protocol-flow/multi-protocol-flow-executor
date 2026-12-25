@@ -24,14 +24,8 @@ export const DEFAULT_LOCALE: Locale = 'zh-CN';
  * 应用设置
  */
 export interface Settings {
-  /** 报告目录路径 */
-  reportDir: string;
-  /** 日志目录路径 */
+  /** 日志目录路径（全局，不随工作区切换） */
   logDir: string;
-  /** 流程保存目录路径 */
-  flowsDir: string;
-  /** 环境保存目录路径（可选，未配置时跟随流程目录: <flowsDir>/environments） */
-  environmentsDir?: string;
   /** 插件目录路径（可选；未配置时用后端默认解析） */
   pluginDir?: string;
   /** 插件市场地址（可选；未配置时 GUI 市场 Tab 显示引导文案） */
@@ -84,14 +78,14 @@ export interface Settings {
  * 设置状态
  */
 export interface SettingsState {
-  /** 报告目录路径 */
+  /** 报告目录路径（当前工作区） */
   reportDir: string;
-  /** 日志目录路径 */
+  /** 日志目录路径（全局） */
   logDir: string;
-  /** 流程保存目录路径 */
+  /** 流程保存目录路径（当前工作区） */
   flowsDir: string;
-  /** 环境保存目录路径（可选，未配置时跟随流程目录: <flowsDir>/environments） */
-  environmentsDir?: string;
+  /** 环境保存目录路径（当前工作区） */
+  environmentsDir: string;
   /** 插件目录路径（可选；未配置时用后端默认解析） */
   pluginDir?: string;
   /** 插件市场地址（可选） */
