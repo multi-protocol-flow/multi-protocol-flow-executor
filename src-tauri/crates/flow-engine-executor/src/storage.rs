@@ -188,7 +188,7 @@ pub fn deserialize_flow_file(content: &str) -> Result<FlowFile, String> {
                 e
             )
         }),
-        FlowFormat::Yaml => serde_yml::from_str::<FlowFile>(content).map_err(|e| {
+        FlowFormat::Yaml => serde_yaml_ng::from_str::<FlowFile>(content).map_err(|e| {
             format!(
                 "Deserialize FlowFile Failed (YAML): {} (Flow file must use FlowFile wrapper format with _version and flow keys)",
                 e
@@ -237,7 +237,7 @@ fn deserialize_flow_file_meta(content: &str) -> Result<FlowFileMeta, String> {
     match detect_flow_format(content) {
         FlowFormat::Json => serde_json::from_str::<FlowFileMeta>(content)
             .map_err(|e| format!("failed to parse flow metadata (JSON): {}", e)),
-        FlowFormat::Yaml => serde_yml::from_str::<FlowFileMeta>(content)
+        FlowFormat::Yaml => serde_yaml_ng::from_str::<FlowFileMeta>(content)
             .map_err(|e| format!("failed to parse flow metadata (YAML): {}", e)),
     }
 }
@@ -253,7 +253,7 @@ pub fn serialize_flow_file(flow_file: &FlowFile, format: FlowFormat) -> Result<S
                 node.position.x = node.position.x.round();
                 node.position.y = node.position.y.round();
             }
-            serde_yml::to_string(&normalized)
+            serde_yaml_ng::to_string(&normalized)
                 .map_err(|e| format!("failed to serialize flow (YAML): {}", e))
         }
     }
@@ -1036,7 +1036,7 @@ fn deserialize_environment_content(
     default_name: &str,
 ) -> Result<EnvironmentSet, String> {
     let parsed = serde_json::from_str::<serde_json::Value>(content)
-        .or_else(|_| serde_yml::from_str::<serde_json::Value>(content))
+        .or_else(|_| serde_yaml_ng::from_str::<serde_json::Value>(content))
         .map_err(|e| format!("Failed to parse environment file for '{default_name}': {e}"))?;
 
     let serde_json::Value::Object(mut map) = parsed else {
@@ -1228,7 +1228,7 @@ pub fn save_environment_file(
     };
     let target_path = environments_dir.join(file_name);
 
-    let yaml_content = serde_yml::to_string(env)
+    let yaml_content = serde_yaml_ng::to_string(env)
         .map_err(|e| format!("Failed to serialize environment to YAML: {}", e))?;
 
     let mut temp_file = NamedTempFile::new_in(environments_dir).map_err(|e| {

@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(import.meta.dirname, './src'),
       },
     },
     // 不使用 define: { __TAURI__ }，因为 @tauri-apps/api/core 包内部也引用 __TAURI__

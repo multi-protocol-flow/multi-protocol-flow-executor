@@ -45,7 +45,7 @@ flow-engine-ai = { path = "../flow-engine-ai" }
 # facade 自身代码需要的最小依赖（仅用于 re-export 类型的序列化边界）
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yml = { workspace = true }
+serde_yaml_ng = { workspace = true }
 regex = { workspace = true }
 tokio = { workspace = true, features = ["process", "time", "net"] }
 reqwest = { workspace = true }
