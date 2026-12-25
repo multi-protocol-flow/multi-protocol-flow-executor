@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/dev'
+    # PRs only run the required test/signoff/i18n checks; platform builds run on push / manual dispatch.
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/dev'
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +139,12 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: test
+
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -145,7 +152,9 @@ jobs:
             libcurl4-openssl-dev libssl-dev libsasl2-dev cmake pkg-config
 
       - name: Install cargo-hakari
-        run: cargo install cargo-hakari --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hakari
 
       - name: Check workspace-hack freshness
         run: cd src-tauri && cargo hakari generate --diff
