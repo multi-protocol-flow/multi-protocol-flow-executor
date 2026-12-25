@@ -2,8 +2,10 @@
 //!
 //! Configuration priority (highest to lowest):
 //! 1. Environment variables (`MPE_FLOWS_DIR`, `MPE_REPORTS_DIR`, `MPE_ENVIRONMENTS_DIR`)
-//! 2. Config file (`<data_dir>/config.toml` or `$MPE_CONFIG`)
-//! 3. Engine defaults (`flow_engine::storage::get_flows_dir()` etc.)
+//! 2. Selected workspace (`MPE_WORKSPACE` id/name, otherwise the active workspace in
+//!    `<data_dir>/workspaces.json`; override the registry path with `MPE_WORKSPACE_REGISTRY`)
+//! 3. Config file (`<data_dir>/config.toml` or `$MPE_CONFIG`)
+//! 4. Engine defaults (`flow_engine::storage::get_flows_dir()` etc.)
 //!
 //! `environments_dir` 的默认值与 GUI 保持一致：`<flows_dir>/environments`。
 //! 这样 `MPE_FLOWS_DIR=/srv/flows` 时环境文件也在 `/srv/flows/environments`，
@@ -152,29 +154,47 @@ impl AppConfig {
         // 1. Try loading config file
         let config_file = Self::load_config_file()?;
 
-        // 2. Resolve field by field: env vars > config file > engine defaults
+        // 2. Workspace selection: MPE_WORKSPACE > registry active workspace
+        let workspace = Self::select_workspace()?;
+
+        // 3. Resolve field by field: env vars > workspace > config file > engine defaults
+        let workspace_flows = workspace
+            .as_ref()
+            .map(|w| PathBuf::from(&w.flows_dir));
         let flows_dir = Self::resolve_path(
             "MPE_FLOWS_DIR",
-            config_file
-                .as_ref()
-                .and_then(|c| c.storage.flows_dir.clone()),
+            workspace_flows.or_else(|| {
+                config_file
+                    .as_ref()
+                    .and_then(|c| c.storage.flows_dir.clone())
+            }),
             &flow_engine::storage::get_flows_dir,
         )?;
 
         let reports_dir = Self::resolve_path(
             "MPE_REPORTS_DIR",
-            config_file
+            workspace
                 .as_ref()
-                .and_then(|c| c.storage.reports_dir.clone()),
+                .map(|w| PathBuf::from(&w.reports_dir))
+                .or_else(|| {
+                    config_file
+                        .as_ref()
+                        .and_then(|c| c.storage.reports_dir.clone())
+                }),
             &flow_engine::storage::get_reports_dir,
         )?;
 
         // 默认随已解析的 flows_dir 走（<flows_dir>/environments），与 GUI 派发规则一致
+        let workspace_environments = workspace
+            .as_ref()
+            .map(|w| PathBuf::from(&w.environments_dir));
         let environments_dir = Self::resolve_path(
             "MPE_ENVIRONMENTS_DIR",
-            config_file
-                .as_ref()
-                .and_then(|c| c.storage.environments_dir.clone()),
+            workspace_environments.or_else(|| {
+                config_file
+                    .as_ref()
+                    .and_then(|c| c.storage.environments_dir.clone())
+            }),
             &|| Ok(flows_dir.join("environments")),
         )?;
 
@@ -288,6 +308,28 @@ impl AppConfig {
         })
     }
 
+    /// 解析选中的工作区：`MPE_WORKSPACE`（ID 或名称）优先，否则注册表的激活工作区
+    fn select_workspace() -> Result<Option<flow_engine::workspace_registry::Workspace>, String> {
+        let selected = std::env::var("MPE_WORKSPACE")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        let registry = flow_engine::workspace_registry::load_registry()?;
+        match (selected, registry) {
+            (Some(key), Some(reg)) => {
+                let ws = flow_engine::workspace_registry::find_workspace(&reg, &key)?;
+                Ok(Some(ws.clone()))
+            }
+            (Some(key), None) => Err(format!(
+                "workspace '{key}' not found: no workspace registry"
+            )),
+            (None, Some(reg)) => Ok(Some(
+                flow_engine::workspace_registry::active_workspace_from(&reg),
+            )),
+            (None, None) => Ok(None),
+        }
+    }
+
     /// Try to load and parse config file
     ///
     /// Config file path: `$MPE_CONFIG` env var, or `<data_dir>/config.toml`
@@ -373,9 +415,31 @@ mod tests {
     /// Global mutex to serialize all env-var-related tests, avoid parallel race
     static ENV_TEST_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
+    /// 隔离工作区注册表与 MPE_WORKSPACE，避免测试读取用户真实注册表
+    struct WorkspaceTestEnv {
+        _temp: tempfile::TempDir,
+    }
+
+    impl WorkspaceTestEnv {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+            std::env::remove_var("MPE_WORKSPACE");
+            std::env::set_var("MPE_WORKSPACE_REGISTRY", temp.path().join("workspaces.json"));
+            Self { _temp: temp }
+        }
+    }
+
+    impl Drop for WorkspaceTestEnv {
+        fn drop(&mut self) {
+            std::env::remove_var("MPE_WORKSPACE_REGISTRY");
+            std::env::remove_var("MPE_WORKSPACE");
+        }
+    }
+
     #[test]
     fn test_load_config_returns_defaults_when_no_file() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
         // Clear any existing env vars for test isolation
         std::env::remove_var("MPE_CONFIG");
         std::env::remove_var("MPE_FLOWS_DIR");
@@ -398,6 +462,7 @@ mod tests {
     #[test]
     fn test_env_var_overrides_default() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
 
         // Clear all related env vars for test isolation
         std::env::remove_var("MPE_CONFIG");
@@ -426,6 +491,7 @@ mod tests {
     #[test]
     fn test_environments_dir_env_var_overrides_flows_derivation() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
 
         std::env::remove_var("MPE_CONFIG");
         std::env::remove_var("MPE_FLOWS_DIR");
@@ -448,6 +514,7 @@ mod tests {
     #[test]
     fn test_relative_path_in_env_var_fails() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
 
         // Clear all related env vars to avoid parallel test race
         std::env::remove_var("MPE_CONFIG");
@@ -480,6 +547,7 @@ mod tests {
     #[test]
     fn test_config_file_with_storage_section() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
 
         let temp_dir =
             tempfile::tempdir().unwrap_or_else(|e| panic!("failed to create temp dir: {e}"));
@@ -517,5 +585,89 @@ mod tests {
 
         // Cleanup
         std::env::remove_var("MPE_CONFIG");
+    }
+
+    #[test]
+    fn test_workspace_overrides_config_file() {
+        let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
+        std::env::remove_var("MPE_FLOWS_DIR");
+        std::env::remove_var("MPE_REPORTS_DIR");
+        std::env::remove_var("MPE_ENVIRONMENTS_DIR");
+
+        let temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let ws_flows = temp.path().join("ws_flows");
+        let ws_reports = temp.path().join("ws_reports");
+        let workspace = flow_engine::workspace_registry::create_workspace(
+            "Project A",
+            &ws_flows.to_string_lossy(),
+            None,
+            Some(&ws_reports.to_string_lossy()),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+
+        let config_path = temp.path().join("config.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                "[storage]\nflows_dir = \"{}\"\nreports_dir = \"{}\"\n",
+                temp.path().join("cfg_flows").to_string_lossy(),
+                temp.path().join("cfg_reports").to_string_lossy()
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        std::env::set_var("MPE_CONFIG", &config_path);
+
+        let config = AppConfig::load().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(config.flows_dir, ws_flows);
+        assert_eq!(config.reports_dir, ws_reports);
+        assert_eq!(config.environments_dir, ws_flows.join("environments"));
+
+        std::env::remove_var("MPE_CONFIG");
+        // 工作区按名称选择
+        std::env::set_var("MPE_WORKSPACE", "Project A");
+        let config = AppConfig::load().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(config.flows_dir, ws_flows);
+        std::env::set_var("MPE_WORKSPACE", &workspace.id);
+        let config = AppConfig::load().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(config.flows_dir, ws_flows);
+        std::env::remove_var("MPE_WORKSPACE");
+    }
+
+    #[test]
+    fn test_env_var_beats_workspace() {
+        let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
+        std::env::remove_var("MPE_CONFIG");
+
+        let temp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let ws_flows = temp.path().join("ws_flows");
+        let env_flows = temp.path().join("env_flows");
+        flow_engine::workspace_registry::create_workspace(
+            "Project B",
+            &ws_flows.to_string_lossy(),
+            None,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        std::env::set_var("MPE_FLOWS_DIR", &env_flows);
+
+        let config = AppConfig::load().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(config.flows_dir, env_flows);
+        std::env::remove_var("MPE_FLOWS_DIR");
+    }
+
+    #[test]
+    fn test_missing_mpe_workspace_without_registry_errors() {
+        let _lock = ENV_TEST_MUTEX.lock().unwrap_or_else(|e| panic!("{e}"));
+        let _ws_env = WorkspaceTestEnv::new();
+        std::env::remove_var("MPE_CONFIG");
+        std::env::set_var("MPE_WORKSPACE", "does-not-exist");
+
+        let err = AppConfig::load()
+            .err()
+            .unwrap_or_else(|| panic!("expected Err"));
+        assert!(err.contains("workspace 'does-not-exist' not found"), "{err}");
+        std::env::remove_var("MPE_WORKSPACE");
     }
 }

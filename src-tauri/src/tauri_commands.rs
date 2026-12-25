@@ -51,6 +51,15 @@ impl ExecutionSessionManager {
             detail_cache: crate::tauri_adapters::ExecutionDetailCache::new(),
         }
     }
+
+    /// 是否存在进行中的流程执行会话
+    pub fn is_busy(&self) -> bool {
+        let guard = self
+            .cancel_senders
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !guard.is_empty()
+    }
 }
 impl Default for ExecutionSessionManager {
     fn default() -> Self {
@@ -786,6 +795,15 @@ impl DatasetExecutionSessionManager {
         Self {
             cancel_senders: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
+    }
+
+    /// 是否存在进行中的数据驱动执行会话
+    pub fn is_busy(&self) -> bool {
+        let guard = self
+            .cancel_senders
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !guard.is_empty()
     }
 }
 impl Default for DatasetExecutionSessionManager {

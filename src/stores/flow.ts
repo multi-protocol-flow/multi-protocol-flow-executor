@@ -6,6 +6,7 @@ import type { Flow, FlowSubGraph, Node, NodeData, Connection, AnyNodeType, FlowT
 import { useExecutionStore } from './execution';
 import { useUIStore } from './ui';
 import { checkFlowConflict } from '@/lib/flowConflict';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 
 /**
  * 流程生命周期阶段
@@ -1490,3 +1491,7 @@ export const selectTabs = (state: FlowState) => state.tabs;
 export const selectActiveTabUuid = (state: FlowState) => state.activeTabUuid;
 /** 选择各标签会话状态缓存 */
 export const selectTabSessions = (state: FlowState) => state.tabSessions;
+
+onWorkspaceChanged(() => {
+  useFlowStore.getState().reset();
+});

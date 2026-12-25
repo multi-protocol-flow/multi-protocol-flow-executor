@@ -20,12 +20,10 @@ publish = false
 [dependencies]
 bit-set = { version = "0.11" }
 bit-vec = { version = "0.10" }
-block-buffer = { version = "0.12", default-features = false, features = ["zeroize"] }
 crc32fast = { version = "1" }
-digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "std"] }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
+digest = { version = "0.10", features = ["mac", "std"] }
 fastrand = { version = "2" }
-flate2 = { version = "1", features = ["zlib-rs"] }
+flate2 = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures-channel = { version = "0.3", features = ["sink"] }
@@ -72,17 +70,13 @@ typenum = { version = "1", default-features = false, features = ["const-generics
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 zeroize = { version = "1", features = ["derive"] }
-zlib-rs = { version = "0.6", default-features = false, features = ["std"] }
 
 [build-dependencies]
 bit-set = { version = "0.11" }
 bit-vec = { version = "0.10" }
-block-buffer = { version = "0.12", default-features = false, features = ["zeroize"] }
-cc = { version = "1", default-features = false, features = ["parallel"] }
 crc32fast = { version = "1" }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 fastrand = { version = "2" }
-flate2 = { version = "1", features = ["zlib-rs"] }
+flate2 = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 icu_properties = { version = "2" }
@@ -107,8 +101,6 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros", "p
 typenum = { version = "1", default-features = false, features = ["const-generics"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
-zeroize = { version = "1", features = ["derive"] }
-zlib-rs = { version = "0.6", default-features = false, features = ["std"] }
 
 [target.x86_64-pc-windows-msvc.dependencies]
 bitflags = { version = "2", default-features = false, features = ["serde"] }

@@ -6,9 +6,7 @@
 import type { Settings, ThemeMode } from '@/types/settings';
 
 const STORAGE_KEY = 'app-settings';
-const DEFAULT_REPORT_DIR = '~/.app/reports/';
 const DEFAULT_LOG_DIR = '~/.app/logs/';
-const DEFAULT_FLOWS_DIR = '~/.app/flows/';
 const DEFAULT_THEME: ThemeMode = 'system';
 
 /**
@@ -29,10 +27,7 @@ function getStoredSettings(): Partial<Settings> {
 export async function loadSettings(): Promise<Settings> {
   const stored = getStoredSettings();
   return {
-    reportDir: stored.reportDir ?? DEFAULT_REPORT_DIR,
     logDir: stored.logDir ?? DEFAULT_LOG_DIR,
-    flowsDir: stored.flowsDir ?? DEFAULT_FLOWS_DIR,
-    environmentsDir: stored.environmentsDir ?? '',
     defaultExecutionTimeoutMs: stored.defaultExecutionTimeoutMs,
     pluginMaxConcurrency: stored.pluginMaxConcurrency,
     pluginQueueCapacity: stored.pluginQueueCapacity,

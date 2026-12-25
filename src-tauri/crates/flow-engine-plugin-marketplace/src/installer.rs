@@ -166,7 +166,7 @@ fn extract_archive(bytes: &[u8], target: &Path, plugin_name: &str) -> Result<(),
         let raw_name = entry
             .name()
             .map_err(|e| MarketplaceError::Extract(e.to_string()))?
-            .to_string();
+            .into_owned();
         let name = strip_plugin_root(&raw_name, plugin_name);
         if name.is_empty() {
             log::debug!("skipping zip entry that is only the plugin root: {raw_name}");

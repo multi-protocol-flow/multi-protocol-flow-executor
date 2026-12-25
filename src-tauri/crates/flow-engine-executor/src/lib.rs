@@ -51,6 +51,8 @@ pub mod provider_builder;
 pub mod report_export;
 /// 文件存储模块，管理流程文件的读写与持久化
 pub mod storage;
+/// 工作区注册表：按项目隔离的目录配置
+pub mod workspace_registry;
 /// 压力测试模块，支持并发执行与性能指标采集
 pub mod stress_test;
 /// 子流程节点执行器

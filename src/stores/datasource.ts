@@ -13,6 +13,7 @@ import {
   loadConnections,
   saveConnections,
 } from '@/services/tauri/datasource';
+import { onWorkspaceChanged } from '@/lib/workspaceScope';
 import type {
   DatasourceConnection,
   DatasourceDescription,
@@ -206,3 +207,11 @@ export function connectionsForDatasource(datasourceId: string): DatasourceConnec
     .getState()
     .connections.filter((c) => c.datasource_id === datasourceId);
 }
+
+onWorkspaceChanged(async () => {
+  useDatasourceStore.getState().reset();
+  await Promise.all([
+    useDatasourceStore.getState().loadDescriptions(),
+    useDatasourceStore.getState().loadConnections(),
+  ]);
+});

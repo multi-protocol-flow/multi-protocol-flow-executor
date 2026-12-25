@@ -41,7 +41,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { getLL } from '@/i18n/i18n-lazy';
 import type { TranslationFunctions } from '@/i18n/i18n-types';
-import { useDatasourceStore } from '@/stores';
+import { useDatasourceStore, useWorkspaceStore } from '@/stores';
 import { datasourceValidateConfig } from '@/services/tauri/datasource';
 import { DatasourceItemDetailDialog } from '@/components/dialogs/DatasourceItemDetailDialog';
 import type {
@@ -1304,11 +1304,15 @@ export function DataSourcePanel() {
     conn: DatasourceConnection;
   } | null>(null);
 
-  // 挂载时加载描述列表 + 已保存连接
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const activeDataDir = useWorkspaceStore((s) => s.activeDataDir);
+
+  // 工作区就绪/变更后加载描述列表 + 当前工作区的已保存连接
   useEffect(() => {
+    if (!activeWorkspaceId || !activeDataDir) return;
     useDatasourceStore.getState().loadDescriptions();
     useDatasourceStore.getState().loadConnections();
-  }, []);
+  }, [activeWorkspaceId, activeDataDir]);
 
   /** 刷新：清空缓存并重新拉取当前展开节点（refreshToken 触发各层 effect） */
   const handleRefresh = useCallback(() => {

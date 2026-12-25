@@ -20,6 +20,7 @@ pub mod run_node;
 pub mod stress;
 pub mod validate;
 pub mod variables;
+pub mod workspace;
 pub mod summary;
 pub mod serve;
 
@@ -395,6 +396,46 @@ pub enum Commands {
         /// Project path or flow file path (defaults to current directory ".")
         #[arg(default_value = ".")]
         path: PathBuf,
+    },
+    /// Manage storage workspaces (flows / environments / reports isolation)
+    Workspace {
+        /// Workspace subcommand
+        #[command(subcommand)]
+        command: WorkspaceCommands,
+    },
+}
+
+/// Workspace management subcommand enumeration
+#[derive(Subcommand)]
+pub enum WorkspaceCommands {
+    /// List registered workspaces
+    List,
+    /// Show the active workspace
+    Current,
+    /// Create a workspace
+    Create {
+        /// Workspace name
+        #[arg(long)]
+        name: String,
+        /// Flow files directory
+        #[arg(long)]
+        flows_dir: PathBuf,
+        /// Environment files directory (defaults to <flows_dir>/environments)
+        #[arg(long)]
+        environments_dir: Option<PathBuf>,
+        /// Report directory (defaults to the workspace data directory)
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
+    /// Set the active workspace for subsequent CLI commands and the next GUI launch (id or name)
+    Use {
+        /// Workspace id or name
+        workspace: String,
+    },
+    /// Delete a workspace entry (files on disk are kept)
+    Delete {
+        /// Workspace id or name
+        workspace: String,
     },
 }
 
@@ -986,6 +1027,7 @@ async fn async_main() -> Result<(), CliError> {
         #[cfg(feature = "plugin-manager")]
         Commands::Plugin { command } => plugin::execute(command).await,
         Commands::Mcp { command } => mcp::execute(command).await,
+        Commands::Workspace { command } => workspace::execute(&cli.format, command).await,
         Commands::Open { path } => {
             let abs_path = std::fs::canonicalize(&path).unwrap_or_else(|_| {
                 if path.is_absolute() {

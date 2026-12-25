@@ -2,6 +2,7 @@
  * useKeyboardShortcuts Hook 测试
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import * as stores from '@/stores';
@@ -56,11 +57,16 @@ vi.mock('sonner', () => ({
 }));
 
 describe('useKeyboardShortcuts', () => {
-  let addEventListenerSpy: ReturnType<typeof vi.spyOn>;
-  let removeEventListenerSpy: ReturnType<typeof vi.spyOn>;
+  let addEventListenerSpy: MockInstance<typeof window.addEventListener>;
+  let removeEventListenerSpy: MockInstance<typeof window.removeEventListener>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Vitest 5：restoreAllMocks 不再重置 vi.fn 的 mockReturnValue，需显式回到默认状态
+    vi.mocked(stores.useFlowStore).mockReturnValue({
+      selectedNodeId: null,
+      selectNode: mockSelectNode,
+    } as ReturnType<typeof stores.useFlowStore>);
     addEventListenerSpy = vi.spyOn(window, 'addEventListener');
     removeEventListenerSpy = vi.spyOn(window, 'removeEventListener');
   });
