@@ -13,15 +13,11 @@ import type {
 describe('Settings types', () => {
   it('Settings interface should have correct structure', () => {
     const settings: Settings = {
-      reportDir: '/path/to/reports',
       logDir: '/path/to/logs',
-      flowsDir: '/path/to/flows',
       theme: 'system',
     };
 
-    expect(settings.reportDir).toBe('/path/to/reports');
     expect(settings.logDir).toBe('/path/to/logs');
-    expect(settings.flowsDir).toBe('/path/to/flows');
     expect(settings.theme).toBe('system');
   });
 
@@ -30,6 +26,7 @@ describe('Settings types', () => {
       reportDir: '/path/to/reports',
       logDir: '/path/to/logs',
       flowsDir: '/path/to/flows',
+      environmentsDir: '/path/to/environments',
       theme: 'system',
       isLoading: false,
       error: null,
@@ -54,6 +51,7 @@ describe('Settings types', () => {
       reportDir: '',
       logDir: '',
       flowsDir: '',
+      environmentsDir: '',
       theme: 'dark',
       isLoading: true,
       error: 'Failed to load settings',
@@ -120,6 +118,7 @@ describe('Settings types', () => {
       reportDir: '/path/to/reports',
       logDir: '/path/to/logs',
       flowsDir: '/path/to/flows',
+      environmentsDir: '/path/to/environments',
       theme: 'light',
       isLoading: false,
       error: null,

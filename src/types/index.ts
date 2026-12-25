@@ -294,6 +294,14 @@ export {
   createThemeChangedMessage,
 } from './plugin-iframe';
 
+// 工作区类型
+export type {
+  Workspace,
+  WorkspaceState,
+  CreateWorkspaceInput,
+  UpdateWorkspacePathsInput,
+} from './workspace';
+
 // 动态变量类型
 export type {
   DynamicVariableCategory,

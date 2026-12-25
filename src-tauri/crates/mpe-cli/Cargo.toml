@@ -6,7 +6,7 @@ edition = "2021"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-rust-version = "1.85.0"
+rust-version = "1.89.0"
 default-run = "mpe-cli"
 
 [[bin]]

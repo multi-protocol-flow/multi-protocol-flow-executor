@@ -37,7 +37,8 @@ impl LoopPlugin {
             Err(e) => return Some(format!("Invalid regex: {e}")),
         };
         use evalexpr::ContextWithMutableVariables;
-        let mut probe = evalexpr::HashMapContext::new();
+        // evalexpr 14 的 HashMapContext 带数值类型参数，此处明确使用默认类型
+        let mut probe: evalexpr::HashMapContext = evalexpr::HashMapContext::new();
         for cap in identifier_re.find_iter(&processed) {
             let name = cap.as_str();
             if name == "true" || name == "false" {

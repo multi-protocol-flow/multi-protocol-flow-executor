@@ -3,11 +3,13 @@
  *
  * 封装数据源插件 5 个 IPC 命令（列表 / browse / get_item / get_templates /
  * validate_config），并负责数据源连接配置的本地持久化
- * （`{appDataDir}/store/datasources.bin`，照搬 settings.ts 的 LazyStore 模式）。
+ * （当前工作区数据目录 `activeDataDir/datasources.bin`；无工作区作用域时回退旧
+ * `{appDataDir}/store/datasources.bin`，默认工作区首次读取时自动迁移旧文件）。
  * 非 Tauri 环境：IPC 返回空列表，持久化 no-op（不新增 mock 文件）。
  */
 
 import { isTauriEnv } from '@/lib/platform';
+import { getWorkspaceScope } from '@/lib/workspaceScope';
 import { formatError } from './flow';
 import type {
   DatasourceConnection,
@@ -155,10 +157,30 @@ export async function datasourceValidateConfig(
 export async function loadConnections(): Promise<DatasourceConnection[]> {
   if (isTauriEnv()) {
     const [{ LazyStore }] = await Promise.all([import('@tauri-apps/plugin-store')]);
-    const appDataDir = await getAppDataDirCached();
-    const store = new LazyStore(`${appDataDir}/store/${DATASOURCES_FILE}`);
+    const scope = getWorkspaceScope();
+    if (!scope) {
+      const appDataDir = await getAppDataDirCached();
+      const store = new LazyStore(`${appDataDir}/store/${DATASOURCES_FILE}`);
+      const raw = await store.get<DatasourceConnection[]>('connections');
+      return raw ?? [];
+    }
+    const store = new LazyStore(`${scope.dataDir}/${DATASOURCES_FILE}`);
     const raw = await store.get<DatasourceConnection[]>('connections');
-    return raw ?? [];
+    if (raw !== undefined && raw !== null) {
+      return raw;
+    }
+    // 默认工作区首次读取：迁移旧全局数据源连接文件
+    if (scope.id === 'default') {
+      const appDataDir = await getAppDataDirCached();
+      const legacyStore = new LazyStore(`${appDataDir}/store/${DATASOURCES_FILE}`);
+      const legacy = await legacyStore.get<DatasourceConnection[]>('connections');
+      if (Array.isArray(legacy)) {
+        await store.set('connections', legacy);
+        await store.save();
+        return legacy;
+      }
+    }
+    return [];
   }
   return [];
 }
@@ -169,8 +191,11 @@ export async function loadConnections(): Promise<DatasourceConnection[]> {
 export async function saveConnections(list: DatasourceConnection[]): Promise<void> {
   if (isTauriEnv()) {
     const [{ LazyStore }] = await Promise.all([import('@tauri-apps/plugin-store')]);
-    const appDataDir = await getAppDataDirCached();
-    const store = new LazyStore(`${appDataDir}/store/${DATASOURCES_FILE}`);
+    const scope = getWorkspaceScope();
+    const filePath = scope
+      ? `${scope.dataDir}/${DATASOURCES_FILE}`
+      : `${await getAppDataDirCached()}/store/${DATASOURCES_FILE}`;
+    const store = new LazyStore(filePath);
     await store.set('connections', list);
     await store.save();
   }

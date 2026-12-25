@@ -34,10 +34,7 @@ export async function loadSettings(): Promise<Settings> {
     ]);
     const appDataDir = await getAppDataDirCached();
     const store = new LazyStore(`${appDataDir}/store/${SETTINGS_FILE}`);
-    const reportDir = await store.get<string>('reportDir');
     const logDir = await store.get<string>('logDir');
-    const flowsDir = await store.get<string>('flowsDir');
-    const environmentsDir = await store.get<string>('environmentsDir');
     const pluginDir = await store.get<string>('pluginDir');
     const pluginRegistryUrl = await store.get<string>('pluginRegistryUrl');
     const defaultExecutionTimeoutMs = await store.get<number>('defaultExecutionTimeoutMs');
@@ -60,10 +57,7 @@ export async function loadSettings(): Promise<Settings> {
     const includePrerelease = await store.get<boolean>('includePrerelease');
     const ignoredVersions = await store.get<string[]>('ignoredVersions');
     return {
-      reportDir: reportDir ?? `${appDataDir}/reports/`,
       logDir: logDir ?? `${appDataDir}/logs/`,
-      flowsDir: flowsDir ?? `${appDataDir}/flows/`,
-      environmentsDir: environmentsDir ?? '',
       pluginDir,
       pluginRegistryUrl,
       defaultExecutionTimeoutMs,
@@ -101,17 +95,8 @@ export async function saveSettings(settings: Partial<Settings>): Promise<void> {
     ]);
     const appDataDir = await getAppDataDirCached();
     const store = new LazyStore(`${appDataDir}/store/${SETTINGS_FILE}`);
-    if (settings.reportDir !== undefined) {
-      await store.set('reportDir', settings.reportDir);
-    }
     if (settings.logDir !== undefined) {
       await store.set('logDir', settings.logDir);
-    }
-    if (settings.flowsDir !== undefined) {
-      await store.set('flowsDir', settings.flowsDir);
-    }
-    if (settings.environmentsDir !== undefined) {
-      await store.set('environmentsDir', settings.environmentsDir);
     }
     if (settings.pluginDir !== undefined) {
       await store.set('pluginDir', settings.pluginDir);

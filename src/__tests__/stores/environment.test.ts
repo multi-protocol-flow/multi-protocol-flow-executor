@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useEnvironmentStore } from '@/stores/environment';
 import { environmentStorageMock } from '@/services/storage/environmentStorage.mock';
+import { setWorkspaceScope } from '@/lib/workspaceScope';
 
 describe('EnvironmentStore', () => {
   beforeEach(() => {
@@ -96,5 +97,35 @@ describe('EnvironmentStore', () => {
     expect(state.environments).toEqual([]);
     expect(state.activeEnvironmentName).toBeNull();
     expect(state.activeEnvironmentData).toBeNull();
+  });
+
+  it('激活环境按工作区隔离存储', async () => {
+    const scope = (id: string) => ({
+      id,
+      name: id,
+      flowsDir: `/${id}/flows`,
+      environmentsDir: `/${id}/flows/environments`,
+      reportsDir: `/${id}/reports`,
+      dataDir: `/${id}/data`,
+    });
+    const store = useEnvironmentStore.getState();
+    await store.createEnvironment('dev', { A: '1' });
+    await store.createEnvironment('staging', { B: '2' });
+
+    setWorkspaceScope(scope('ws-a'));
+    await store.setActiveEnvironment('dev');
+    expect(localStorage.getItem('mpe-active-environment.ws-a')).toBe('dev');
+
+    setWorkspaceScope(scope('ws-b'));
+    await useEnvironmentStore.getState().loadEnvironments();
+    expect(useEnvironmentStore.getState().activeEnvironmentName).toBeNull();
+    await useEnvironmentStore.getState().setActiveEnvironment('staging');
+    expect(localStorage.getItem('mpe-active-environment.ws-b')).toBe('staging');
+
+    setWorkspaceScope(scope('ws-a'));
+    await useEnvironmentStore.getState().loadEnvironments();
+    expect(useEnvironmentStore.getState().activeEnvironmentName).toBe('dev');
+
+    setWorkspaceScope(null);
   });
 });

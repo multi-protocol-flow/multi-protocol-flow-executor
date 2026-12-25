@@ -63,7 +63,7 @@ consumed here as a tagged git dependency.
 
 ## Development setup
 
-Requirements: **Rust >= 1.85.0**, **Node.js >= 18**, and a package manager
+Requirements: **Rust >= 1.89.0**, **Node.js >= 22.12**, and a package manager
 (`npm` is what CI uses).
 
 ```bash

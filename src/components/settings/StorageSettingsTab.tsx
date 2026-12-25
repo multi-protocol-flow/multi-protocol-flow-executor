@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import type { PluginDirSource } from '@/types/plugins';
 import { PathSettingItem } from './PathSettingItem';
+import { WorkspacesSection } from './WorkspacesSection';
 async function getSettingsService() {
   if (isTauriEnv()) {
     return import('@/services/tauri/settings');
@@ -157,6 +158,10 @@ export function StorageSettingsTab() {
   };
   return (
     <div className="space-y-4">
+      {/* 工作区管理 */}
+      <WorkspacesSection />
+      <div className="border-t border-border/60 my-4" />
+
       {/* 配置文件 */}
       <PathSettingItem
         label={ll.settings.config_file()}
@@ -239,10 +244,10 @@ export function StorageSettingsTab() {
         onOpenDirectory={openReportDir}
       />
 
-      {/* 日志目录 */}
+      {/* 日志目录（全局共享，不随工作区切换） */}
       <PathSettingItem
         label={ll.settings.logs_dir()}
-        description={ll.settings.logs_dir_desc()}
+        description={ll.settings.workspace_logs_note()}
         path={logDir}
         icon={FolderCog}
         isLoading={isLoading}
