@@ -11,7 +11,7 @@ authors.workspace = true
 # Shared plugin wire types come from the standalone public SDK repo (tag
 # pinned); default-features = false keeps tokio out of the host build.
 mpe-plugin-sdk = { git = "https://github.com/multi-protocol-flow/mpe-plugin-sdk.git", tag = "v0.3.0", default-features = false }
-# TLS 经 rustls-no-provider（grpc 移除后需显式声明；运行时由 app/mpe-cli 安装 ring CryptoProvider）
+# TLS 经 rustls-no-provider（grpc 移除后需显式声明；运行时由 app/mpe-cli 安装 aws-lc-rs CryptoProvider）
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -25,7 +25,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 # install a crypto provider before building a Client (same as the app crate).
-rustls = { workspace = true, features = ["ring"] }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
 
 # This crate has no unsafe code; `unsafe_code = "allow"` mirrors the
 # flow-engine-plugin lint table (which must restate the workspace lint set

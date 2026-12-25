@@ -4,7 +4,7 @@
 //! Ensures tokio-tungstenite WebSocket connectivity with echo Docker service
 
 use futures_util::{SinkExt, StreamExt};
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use std::sync::Once;
 use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
 

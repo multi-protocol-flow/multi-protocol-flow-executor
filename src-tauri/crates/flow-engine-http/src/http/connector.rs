@@ -103,9 +103,11 @@ pub struct TlsOptions {
     pub client_key_path: Option<String>,
 }
 
-/// 确保 `CryptoProvider` 已安装
-fn ensure_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+/// 安装并返回 aws-lc-rs `CryptoProvider`
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let _ = provider.clone().install_default();
+    Arc::new(provider)
 }
 
 /// 证书验证跳过器
@@ -166,8 +168,9 @@ static DEFAULT_ROOT_STORE: std::sync::LazyLock<rustls::RootCertStore> =
 
 static DEFAULT_TLS_CONFIG: std::sync::LazyLock<Arc<rustls::ClientConfig>> =
     std::sync::LazyLock::new(|| {
-        ensure_crypto_provider();
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .expect("aws-lc-rs supports the default TLS protocol versions")
             .with_root_certificates(DEFAULT_ROOT_STORE.clone())
             .with_no_client_auth();
         Arc::new(config)
@@ -175,8 +178,9 @@ static DEFAULT_TLS_CONFIG: std::sync::LazyLock<Arc<rustls::ClientConfig>> =
 
 static DEFAULT_NO_VERIFY_TLS_CONFIG: std::sync::LazyLock<Arc<rustls::ClientConfig>> =
     std::sync::LazyLock::new(|| {
-        ensure_crypto_provider();
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .expect("aws-lc-rs supports the default TLS protocol versions")
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoVerifier))
             .with_no_client_auth();
@@ -191,8 +195,6 @@ fn build_standard_tls_config() -> Arc<rustls::ClientConfig> {
 
 /// 构建自定义 TLS 配置
 fn build_custom_tls_config(options: &TlsOptions) -> Result<Arc<rustls::ClientConfig>, String> {
-    ensure_crypto_provider();
-
     if options.skip_verify {
         return Ok(DEFAULT_NO_VERIFY_TLS_CONFIG.clone());
     }
@@ -235,13 +237,17 @@ fn build_custom_tls_config(options: &TlsOptions) -> Result<Arc<rustls::ClientCon
         let client_key = rustls_pemfile::private_key(&mut key_cursor)
             .map_err(|e| format!("Failed to parse client private key PEM: {}", e))?
             .ok_or_else(|| "Client private key file is empty".to_string())?;
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| format!("Failed to initialize TLS protocol versions: {}", e))?
             .with_root_certificates(root_store)
             .with_client_auth_cert(client_certs, client_key)
             .map_err(|e| format!("Failed to configure client certificate: {}", e))?;
         Ok(Arc::new(config))
     } else if options.ca_cert_path.is_some() {
-        let config = rustls::ClientConfig::builder()
+        let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| format!("Failed to initialize TLS protocol versions: {}", e))?
             .with_root_certificates(root_store)
             .with_no_client_auth();
         Ok(Arc::new(config))

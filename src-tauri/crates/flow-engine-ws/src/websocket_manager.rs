@@ -79,9 +79,11 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
     }
 }
 
-/// 确保已安装 CryptoProvider（幂等，多次调用安全）
-fn ensure_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+/// 安装并返回 aws-lc-rs `CryptoProvider`
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let _ = provider.clone().install_default();
+    Arc::new(provider)
 }
 
 static DEFAULT_WS_ROOT_STORE: LazyLock<rustls::RootCertStore> = LazyLock::new(|| {
@@ -89,16 +91,18 @@ static DEFAULT_WS_ROOT_STORE: LazyLock<rustls::RootCertStore> = LazyLock::new(||
 });
 
 static DEFAULT_WS_TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> = LazyLock::new(|| {
-    ensure_crypto_provider();
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs supports the default TLS protocol versions")
         .with_root_certificates(DEFAULT_WS_ROOT_STORE.clone())
         .with_no_client_auth();
     Arc::new(config)
 });
 
 static DEFAULT_WS_NO_VERIFY_TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> = LazyLock::new(|| {
-    ensure_crypto_provider();
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs supports the default TLS protocol versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerifier))
         .with_no_client_auth();

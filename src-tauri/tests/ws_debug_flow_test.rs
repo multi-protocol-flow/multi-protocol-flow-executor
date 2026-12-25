@@ -6,7 +6,7 @@
 //! 3. 报告集成: 验证报告包含 ws_streams
 //! 4. 普通模式: 非调试模式执行，无调试事件，消息仍被记录
 
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use std::sync::Once;
 use tokio::sync::mpsc;
 
