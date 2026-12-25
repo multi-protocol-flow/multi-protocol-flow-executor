@@ -39,10 +39,10 @@ pub fn parse_flow_content(content: &str) -> Result<Flow, String> {
     }
 
     // 2. Default to YAML first as current .mpf format defaults to YAML
-    if let Ok(env) = serde_yml::from_str::<FlowEnvelope>(content) {
+    if let Ok(env) = serde_yaml_ng::from_str::<FlowEnvelope>(content) {
         return Ok(env.flow);
     }
-    if let Ok(flow) = serde_yml::from_str::<Flow>(content) {
+    if let Ok(flow) = serde_yaml_ng::from_str::<Flow>(content) {
         return Ok(flow);
     }
 

@@ -426,12 +426,14 @@ impl Flow {
 impl DeclarativeFlow {
     /// 从 YAML 字符串反序列化为 `DeclarativeFlow`
     pub fn from_yaml(yaml: &str) -> Result<Self, String> {
-        serde_yml::from_str(yaml).map_err(|e| format!("failed to parse declarative YAML: {}", e))
+        serde_yaml_ng::from_str(yaml)
+            .map_err(|e| format!("failed to parse declarative YAML: {}", e))
     }
 
     /// 序列化为规范化的 YAML 字符串
     pub fn to_yaml(&self) -> Result<String, String> {
-        serde_yml::to_string(self).map_err(|e| format!("failed to serialize declarative flow: {}", e))
+        serde_yaml_ng::to_string(self)
+            .map_err(|e| format!("failed to serialize declarative flow: {}", e))
     }
 
     /// 将声明式模型反序列化还原为带稳定 UUID 与自动排版（Auto-Layout）坐标的 `Flow`
