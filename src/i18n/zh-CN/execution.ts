@@ -724,6 +724,17 @@ const zh_CN_execution: BaseTranslation = {
   select_hint: '选择一个变量查看其依赖关系',
   defs_usages: '定义: {defs:number} · 使用: {usages:number}',
   csv_row_col_summary: '{rows:number} 行 × {cols:number} 列',
+  external_run: {
+    source_cli: 'CLI',
+    source_mcp: 'MCP',
+    running: '运行中',
+    success: '成功',
+    failed: '失败',
+    cancelled: '已取消',
+    progress: '{completed:number}/{total:number} 节点',
+    duration: '{ms:number} ms',
+    dismiss: '关闭',
+  },
 };
 
 export default zh_CN_execution;

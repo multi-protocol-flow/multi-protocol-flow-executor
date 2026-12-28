@@ -588,6 +588,7 @@ pub fn run() {
             let stress_registry = Arc::clone(&node_registry_state.snapshot().registry);
             app.manage(node_registry_state);
             app.manage(ai_commands::AiRunRegistry::default());
+            app.manage(gui_ipc::ExternalToolCallRegistry::default());
 
             // 注册调试会话管理器状态
             app.manage(Arc::new(Mutex::new(DebugSessionManager::default())));
@@ -812,6 +813,8 @@ pub fn run() {
             mcp_restore_servers,
             mcp_inspect_flow_tools,
             mcp_get_client_config,
+            // GUI loopback 外部工具调用回传
+            gui_ipc::external_tool_call_result,
             // 本地命令审批命令（local:exec）
             exec_trust::respond_exec_approval,
             exec_trust::list_exec_approvals,

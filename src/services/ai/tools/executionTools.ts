@@ -4,6 +4,7 @@
 
 import { useFlowStore } from '@/stores/flow';
 import { useExecutionStore } from '@/stores/execution';
+import { useExternalRunStore } from '@/stores/externalRun';
 import { useUIStore } from '@/stores/ui';
 import { useConsoleStore } from '@/stores/console';
 import { useWsStreamStore } from '@/stores/wsStream';
@@ -49,6 +50,7 @@ export const executionToolHandlers = {
       throw new Error('Flow is already executing.');
     }
 
+    useExternalRunStore.getState().dismissForFlow(currentFlow.uuid);
     execStore.startExecution();
     execStore.clearExecutionState();
     useUIStore.setState({ isBottomPanelExpanded: true, bottomPanelTab: 'running' });

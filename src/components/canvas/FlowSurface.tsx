@@ -71,6 +71,7 @@ import {
   resolveScopeGraph,
 } from '@/stores';
 import { useTheme } from '@/hooks/useTheme';
+import { selectVisibleExternalRun, useExternalRunStore } from '@/stores/externalRun';
 import { useCurrentLocale } from '@/hooks/useLocale';
 import { MapIcon, ArrowRightLeft, WrapText, Search } from 'lucide-react';
 import type { Flow, FlowSubGraph } from '@/types';
@@ -267,7 +268,6 @@ export const FlowSurface = memo(function FlowSurface({
     const connectionsChanged = prevConnectionsRef.current !== stageConnections;
     prevConnectionsRef.current = stageConnections;
     if (isSwitchingFlow) {
-      finalClassNameDoneRef.current = false;
       const { nodeReportsMap } = useExecutionStore.getState();
       nodesLengthRef.current = newNodes.length;
       setNodes(
@@ -372,7 +372,6 @@ export const FlowSurface = memo(function FlowSurface({
     isExecuting: false,
   });
   const classNameUpdateRafRef = useRef<number | null>(null);
-  const finalClassNameDoneRef = useRef(false);
 
   useEffect(() => {
     const init = useExecutionStore.getState();
@@ -386,19 +385,24 @@ export const FlowSurface = memo(function FlowSurface({
       const { nodeReportsMap, isExecuting } = execStateRef.current;
       const nodeReportsCount = Object.keys(nodeReportsMap).length;
 
-      if (!isExecuting && nodeReportsCount === 0) return;
-
+      // GUI 自身执行中：沿用既有逻辑（不在此处改动节点类名）
       if (isExecuting) return;
 
-      if (finalClassNameDoneRef.current) return;
-      finalClassNameDoneRef.current = true;
+      const flowUuid = useFlowStore.getState().flow?.uuid ?? null;
+      const extState = useExternalRunStore.getState();
+      const extRun = selectVisibleExternalRun(extState.runs, extState.order, flowUuid);
+      const extStatuses =
+        extRun && extRun.flowUuid === flowUuid ? extRun.nodeStatuses : undefined;
+      const extCount = extStatuses ? Object.keys(extStatuses).length : 0;
+
+      if (nodeReportsCount === 0 && extCount === 0) return;
 
       setNodes((nds) => {
         let changed = false;
         const updated = nds.map((node) => {
           const nodeUuid = node.id;
-          const report = nodeReportsMap[nodeUuid];
-          const status = report?.status;
+          const internalStatus = nodeReportsMap[nodeUuid]?.status;
+          const status = extStatuses?.[nodeUuid] ?? internalStatus;
 
           const baseClasses = (node.className || '')
             .replace(/\s*node-executing\s*/g, ' ')
@@ -407,10 +411,11 @@ export const FlowSurface = memo(function FlowSurface({
             .trim();
 
           let newClass = baseClasses;
-          if (status === 'success') newClass += ' node-succeeded';
-          if (status === 'failed') newClass += ' node-failed';
+          if (status === 'running') newClass += ' node-executing';
+          else if (status === 'success') newClass += ' node-succeeded';
+          else if (status === 'failed') newClass += ' node-failed';
 
-          const finalClass = newClass || undefined;
+          const finalClass = newClass.trim() || undefined;
           if (node.className !== finalClass) {
             changed = true;
             return { ...node, className: finalClass };
@@ -421,16 +426,7 @@ export const FlowSurface = memo(function FlowSurface({
       });
     };
 
-    const unsub = useExecutionStore.subscribe(() => {
-      const s = useExecutionStore.getState();
-      execStateRef.current = {
-        currentNodeUuid: s.currentNodeUuid,
-        nodeReportsMap: s.nodeReportsMap,
-        isExecuting: s.isExecuting,
-      };
-      if (s.isExecuting) {
-        finalClassNameDoneRef.current = false;
-      }
+    const scheduleUpdate = () => {
       if (classNameUpdateRafRef.current !== null) {
         cancelAnimationFrame(classNameUpdateRafRef.current);
       }
@@ -438,9 +434,26 @@ export const FlowSurface = memo(function FlowSurface({
         classNameUpdateRafRef.current = null;
         updateNodeClasses();
       });
+    };
+
+    const unsub = useExecutionStore.subscribe(() => {
+      const s = useExecutionStore.getState();
+      execStateRef.current = {
+        currentNodeUuid: s.currentNodeUuid,
+        nodeReportsMap: s.nodeReportsMap,
+        isExecuting: s.isExecuting,
+      };
+      scheduleUpdate();
     });
+
+    // 外部运行（CLI / MCP）事件同样驱动节点高亮
+    const unsubExternal = useExternalRunStore.subscribe(() => {
+      scheduleUpdate();
+    });
+
     return () => {
       unsub();
+      unsubExternal();
       if (classNameUpdateRafRef.current !== null) {
         cancelAnimationFrame(classNameUpdateRafRef.current);
       }

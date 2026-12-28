@@ -723,6 +723,17 @@ const en_US_execution = {
   select_hint: 'Select a variable to view its dependencies',
   defs_usages: 'Defs: {defs} · Usages: {usages}',
   csv_row_col_summary: '{rows} rows × {cols} cols',
+  external_run: {
+    source_cli: 'CLI',
+    source_mcp: 'MCP',
+    running: 'Running',
+    success: 'Succeeded',
+    failed: 'Failed',
+    cancelled: 'Cancelled',
+    progress: '{completed:number}/{total:number} nodes',
+    duration: '{ms:number} ms',
+    dismiss: 'Dismiss',
+  },
 };
 
 export default en_US_execution;

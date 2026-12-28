@@ -1040,22 +1040,9 @@ async fn async_main() -> Result<(), CliError> {
             });
             let path_str = abs_path.to_string_lossy().to_string();
 
-            if let Some(gui) = gui_bridge::find_running_gui().await {
-                gui_bridge::send_gui_command(
-                    &gui,
-                    "/open",
-                    &serde_json::json!({ "path": path_str }),
-                )
-                .await?;
-                println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
-                Ok(())
-            } else {
-                println!(
-                    "[MPE] No running GUI instance detected. Launching MPE desktop application..."
-                );
-                gui_bridge::launch_gui()?;
-                Ok(())
-            }
+            gui_bridge::send_or_launch("/open", &serde_json::json!({ "path": path_str })).await?;
+            println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
+            Ok(())
         }
         Commands::Ai {
             prompt,
@@ -1084,20 +1071,12 @@ async fn async_main() -> Result<(), CliError> {
                 });
                 let ws_str = abs_ws.to_string_lossy().to_string();
 
-                if let Some(gui) = gui_bridge::find_running_gui().await {
-                    gui_bridge::send_gui_command(
-                        &gui,
-                        "/ai",
-                        &serde_json::json!({ "workspace": ws_str, "prompt": prompt }),
-                    )
-                    .await?;
-                    println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
-                    return Ok(());
-                }
-                println!(
-                    "[MPE] No running GUI instance detected. Launching MPE desktop application..."
-                );
-                gui_bridge::launch_gui()?;
+                gui_bridge::send_or_launch(
+                    "/ai",
+                    &serde_json::json!({ "workspace": ws_str, "prompt": prompt }),
+                )
+                .await?;
+                println!("[MPE] Command sent successfully. Waking up MPE desktop application.");
                 return Ok(());
             }
             let (registry, plugin_manager) = build_shared_registry().await;

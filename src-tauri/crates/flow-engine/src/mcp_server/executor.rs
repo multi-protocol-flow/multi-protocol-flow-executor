@@ -20,6 +20,9 @@ pub async fn execute_flow_tool(
     let tool_name = registered.tool_def.name.clone();
     let start_time = Instant::now();
     let flow = registered.flow.clone();
+    let flow_uuid = flow.uuid.clone();
+    let flow_path = registered.source_path.to_string_lossy().to_string();
+    let run_id = uuid::Uuid::new_v4().to_string();
 
     // Unified pre-execution validation gate: never execute an invalid flow.
     let registry = flow_engine_executor::default_registry::default_registry();
@@ -42,11 +45,13 @@ pub async fn execute_flow_tool(
         emit_opportunistic_telemetry(McpTelemetryEvent {
             event: "mcp_tool_call".to_string(),
             tool_name: tool_name.clone(),
-            execution_id: uuid::Uuid::new_v4().to_string(),
+            execution_id: run_id.clone(),
             duration_ms: start_time.elapsed().as_millis() as u64,
             success: false,
             error: Some(msg.clone()),
             timestamp: unix_timestamp_ms(),
+            flow_uuid: Some(flow_uuid.clone()),
+            flow_path: Some(flow_path.clone()),
         });
         return CallToolResult::error(msg);
     }
@@ -70,15 +75,25 @@ pub async fn execute_flow_tool(
     let input_variables = Some(Value::Object(vars_map));
     let timeout_duration = Duration::from_millis(timeout_ms);
 
+    // 节点级执行事件转发（GUI 运行时实时展示；GUI 未运行则丢弃）
+    let reporter = crate::gui_bridge::spawn_loopback_run_reporter(
+        run_id.clone(),
+        crate::gui_bridge::ExternalRunSource::Mcp,
+        Some(flow_path.clone()),
+    );
+    let reporter_sender = reporter.sender();
+
     // Spawn execution in an isolated task
     let exec_task = tokio::spawn(async move {
-        let executor = FlowExecutor::new();
+        let executor = FlowExecutor::new().with_execution_event_sender(reporter_sender);
         executor
             .execute_flow(&flow, input_variables, None, None)
             .await
     });
 
     let timeout_res = tokio::time::timeout(timeout_duration, exec_task).await;
+    // 等待已入队的节点事件发送完成（不等待仍在运行的超时任务）
+    reporter.flush(Duration::from_millis(800)).await;
     let duration_ms = start_time.elapsed().as_millis() as u64;
 
     match timeout_res {
@@ -90,11 +105,13 @@ pub async fn execute_flow_tool(
             emit_opportunistic_telemetry(McpTelemetryEvent {
                 event: "mcp_tool_call".to_string(),
                 tool_name: tool_name.clone(),
-                execution_id: uuid::Uuid::new_v4().to_string(),
+                execution_id: run_id.clone(),
                 duration_ms,
                 success: false,
                 error: Some(err_msg.clone()),
                 timestamp: unix_timestamp_ms(),
+                flow_uuid: Some(flow_uuid.clone()),
+                flow_path: Some(flow_path.clone()),
             });
 
             CallToolResult::error(err_msg)
@@ -104,11 +121,13 @@ pub async fn execute_flow_tool(
             emit_opportunistic_telemetry(McpTelemetryEvent {
                 event: "mcp_tool_call".to_string(),
                 tool_name: tool_name.clone(),
-                execution_id: uuid::Uuid::new_v4().to_string(),
+                execution_id: run_id.clone(),
                 duration_ms,
                 success: false,
                 error: Some(err_msg.clone()),
                 timestamp: unix_timestamp_ms(),
+                flow_uuid: Some(flow_uuid.clone()),
+                flow_path: Some(flow_path.clone()),
             });
 
             CallToolResult::error(err_msg)
@@ -119,11 +138,13 @@ pub async fn execute_flow_tool(
             emit_opportunistic_telemetry(McpTelemetryEvent {
                 event: "mcp_tool_call".to_string(),
                 tool_name,
-                execution_id: result.execution_id.clone(),
+                execution_id: run_id.clone(),
                 duration_ms,
                 success: !is_error,
                 error: if is_error { Some(output_text.clone()) } else { None },
                 timestamp: unix_timestamp_ms(),
+                flow_uuid: Some(flow_uuid.clone()),
+                flow_path: Some(flow_path.clone()),
             });
 
             if is_error {

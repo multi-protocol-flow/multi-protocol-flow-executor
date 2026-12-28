@@ -9,7 +9,7 @@ import { SandboxBanner } from '@/components/common/SandboxBanner';
 import { LeftSidebarPanel } from '@/components/sidebar';
 import { FlowCanvas, FlowTabBar } from '@/components/canvas';
 import { NodeConfigPanel } from '@/components/panels';
-import { ExecutionReport, ExecutionHistory, ConsolePanel, ExecutionPanel } from '@/components/execution';
+import { ExecutionReport, ExecutionHistory, ConsolePanel, ExecutionPanel, ExternalRunBar } from '@/components/execution';
 import { FlowCompareDialog } from '@/components/execution/FlowCompareDialog';
 import { NewFlowDialog } from '@/components/dialogs/NewFlowDialog';
 import { PluginSettingsDialog } from '@/components/dialogs/PluginSettingsDialog';
@@ -694,6 +694,8 @@ export function MainLayout() {
 
         {/* ===== 中间画布区 ===== */}
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+          {/* 外部运行（CLI / MCP）横幅 */}
+          <ExternalRunBar />
           {/* 画布 */}
           <FlowTabBar />
           <div className="flex-1 relative">

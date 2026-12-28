@@ -3,6 +3,7 @@
 //! Exposes flows as MCP tools over stdio or Streamable HTTP.
 #![allow(missing_docs)]
 
+pub mod edit_tools;
 pub mod executor;
 pub mod protocol;
 pub mod telemetry;

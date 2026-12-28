@@ -7,6 +7,8 @@ import { WelcomeWizard } from '@/components/welcome/WelcomeWizard';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useTheme } from '@/hooks/useTheme';
 import { useRemoteCommands } from '@/hooks/useRemoteCommands';
+import { useExternalRunEvents } from '@/hooks/useExternalRunEvents';
+import { useExternalToolCalls } from '@/hooks/useExternalToolCalls';
 import { useSettingsStore } from '@/stores/settings';
 import { useDebugStore } from '@/stores/debug';
 import { useFlowStore } from '@/stores/flow';
@@ -42,6 +44,9 @@ function App() {
   useTheme();
   // 终端远程联动指令监听 (CLI mpe open / mpe ai)
   useRemoteCommands();
+  // 外部运行（CLI run / MCP）事件与外部工具调用监听
+  useExternalRunEvents();
+  useExternalToolCalls();
 
 
   // 应用启动时加载全局设置
