@@ -29,6 +29,20 @@ impl ExecutionEventSender for CliExecutionEventSender {
     }
 }
 
+/// 组合事件发送器：把同一事件分发给多个发送端（单个发送端失败不影响其他）
+struct CompositeExecutionEventSender {
+    senders: Vec<Arc<dyn ExecutionEventSender>>,
+}
+
+impl ExecutionEventSender for CompositeExecutionEventSender {
+    fn send_event(&self, event: ExecutionEvent) -> Result<(), String> {
+        for sender in &self.senders {
+            let _ = sender.send_event(event.clone());
+        }
+        Ok(())
+    }
+}
+
 // ── Main entrypoint ──────────────────────────────────────────────────
 
 /// Execute flow
@@ -91,6 +105,21 @@ pub async fn execute(
     // Merge variable layers: fallback (flow.initial_variables) -> env -> local -> runtime (--var)
     let variables = resolve_execution_variables(&flow, env, cli_vars.as_ref())?;
 
+    // 外部运行事件转发（GUI 运行时实时展示；GUI 未运行则静默丢弃）
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let flow_file = Some(
+        std::fs::canonicalize(&path)
+            .unwrap_or_else(|_| path.clone())
+            .to_string_lossy()
+            .to_string(),
+    );
+    let reporter = flow_engine::gui_bridge::spawn_loopback_run_reporter(
+        run_id,
+        flow_engine::gui_bridge::ExternalRunSource::Cli,
+        flow_file,
+    );
+    let reporter_sender = reporter.sender();
+
     // Execute flow
     let result = if stream {
         execute_with_streaming(
@@ -100,11 +129,24 @@ pub async fn execute(
             Arc::clone(&registry),
             cancel_rx,
             exec_policy,
+            reporter_sender,
         )
         .await?
     } else {
-        execute_simple(path, &flow, variables, registry, cancel_rx, exec_policy).await?
+        execute_simple(
+            path,
+            &flow,
+            variables,
+            registry,
+            cancel_rx,
+            exec_policy,
+            reporter_sender,
+        )
+        .await?
     };
+
+    // 等待外部运行事件队列发送完成，避免进程退出丢失尾部事件
+    reporter.flush(std::time::Duration::from_millis(800)).await;
 
     // 通知所有活跃插件：本次执行已结束（fire-and-forget）。
     // 插件据此释放 per-execution 资源（如 Mongo 连接池）；
@@ -329,6 +371,7 @@ async fn execute_simple(
     registry: Arc<flow_engine::registry::NodeRegistry>,
     cancel_rx: tokio::sync::watch::Receiver<bool>,
     exec_policy: &super::ExecPolicyHandle,
+    reporter: Arc<dyn ExecutionEventSender>,
 ) -> Result<flow_engine::executor::ExecutionResult, CliError> {
     let default_timeout = std::env::var("MPE_DEFAULT_TIMEOUT_MS")
         .ok()
@@ -338,6 +381,7 @@ async fn execute_simple(
     let mut executor = flow_engine::executor::FlowExecutor::new()
         .with_registry(registry)
         .with_flow_file_path(path)
+        .with_execution_event_sender(reporter)
         .with_cancel_receiver(cancel_rx);
     executor = super::attach_exec_policy(executor, exec_policy);
     if let Some(timeout) = default_timeout {
@@ -354,10 +398,14 @@ async fn execute_with_streaming(
     registry: Arc<flow_engine::registry::NodeRegistry>,
     cancel_rx: tokio::sync::watch::Receiver<bool>,
     exec_policy: &super::ExecPolicyHandle,
+    reporter: Arc<dyn ExecutionEventSender>,
 ) -> Result<flow_engine::executor::ExecutionResult, CliError> {
     let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
 
     let sender: Arc<dyn ExecutionEventSender> = Arc::new(CliExecutionEventSender { tx: event_tx });
+    let combined: Arc<dyn ExecutionEventSender> = Arc::new(CompositeExecutionEventSender {
+        senders: vec![sender, reporter],
+    });
 
     let default_timeout = std::env::var("MPE_DEFAULT_TIMEOUT_MS")
         .ok()
@@ -367,7 +415,7 @@ async fn execute_with_streaming(
     let mut executor = flow_engine::executor::FlowExecutor::new()
         .with_registry(registry)
         .with_flow_file_path(path)
-        .with_execution_event_sender(sender)
+        .with_execution_event_sender(combined)
         .with_cancel_receiver(cancel_rx);
     executor = super::attach_exec_policy(executor, exec_policy);
     if let Some(timeout) = default_timeout {

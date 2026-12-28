@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 /// Tool catalog mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentToolMode {
-    /// GUI mode (all 36 tools).
+    /// GUI mode (all 38 tools).
     Gui,
     /// Headless CLI mode (drops UI-only tools).
     Cli,
@@ -38,9 +38,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gui_catalog_has_36_tools() {
+    fn gui_catalog_has_38_tools() {
         let defs = tool_definitions(AgentToolMode::Gui);
-        assert_eq!(defs.len(), 36);
+        assert_eq!(defs.len(), 38);
         for d in &defs {
             assert_eq!(d.r#type, "function");
             assert_eq!(d.function.parameters["type"], "object");
@@ -64,6 +64,8 @@ mod tests {
             "list_plugins",
             "install_marketplace_plugin",
             "inspect_api_spec",
+            "set_flow_variable",
+            "remove_flow_variable",
         ] {
             assert!(names.iter().any(|n| n == expected), "missing {expected}");
         }
@@ -72,7 +74,7 @@ mod tests {
     #[test]
     fn cli_catalog_drops_theme_tool() {
         let defs = tool_definitions(AgentToolMode::Cli);
-        assert_eq!(defs.len(), 35);
+        assert_eq!(defs.len(), 37);
         assert!(defs.iter().all(|d| d.function.name != "update_theme_or_locale"));
     }
 }

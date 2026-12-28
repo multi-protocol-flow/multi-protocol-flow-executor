@@ -377,7 +377,7 @@ async fn basic_tool_loop_fixture_replay() {
     assert!(calls[0].messages[0].role == AiMessageRole::System);
     assert!(calls[0].messages[0].content.contains("### 0. Tool Hierarchy"));
     assert!(calls[0].messages[0].content.contains("### Active State"));
-    assert_eq!(calls[0].tools.len(), 36);
+    assert_eq!(calls[0].tools.len(), 38);
     assert!(calls
         .iter()
         .all(|c| c.messages.iter().all(|m| !m.id.starts_with("synth_tool_"))));

@@ -63,6 +63,11 @@ async fn execute_serve(
         ));
     }
 
+    // 登记生效 flows/environments 目录，保证 MCP 编辑工具的本地回退与 GUI 使用同一目录
+    let app_config = super::config::AppConfig::load().map_err(CliError::Config)?;
+    flow_engine::storage::set_flows_dir_override(Some(app_config.flows_dir.clone()));
+    flow_engine::storage::set_environments_dir_override(Some(app_config.environments_dir.clone()));
+
     let args = McpServerArgs {
         flow: flow.map(PathBuf::from),
         dir: dir.map(PathBuf::from),

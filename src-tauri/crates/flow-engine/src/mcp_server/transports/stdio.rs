@@ -114,7 +114,8 @@ pub async fn dispatch_request(
         "ping" => Some(JsonRpcResponse::success(id, serde_json::json!({}))),
         "tools/list" => {
             let guard = registry.read().await;
-            let tools = guard.list_tools_in_scope(scope);
+            let mut tools = super::super::edit_tools::edit_tool_definitions();
+            tools.extend(guard.list_tools_in_scope(scope));
             Some(JsonRpcResponse::success(
                 id,
                 serde_json::json!({ "tools": tools }),
@@ -143,6 +144,15 @@ pub async fn dispatch_request(
             }
 
             let arguments = params.and_then(|p| p.get("arguments")).cloned();
+
+            // 内置流程编辑工具优先于同名 flow 工具
+            if super::super::edit_tools::is_edit_tool(tool_name) {
+                let res = super::super::edit_tools::call_edit_tool(tool_name, arguments).await;
+                return Some(JsonRpcResponse::success(
+                    id,
+                    serde_json::to_value(res).unwrap_or(serde_json::Value::Null),
+                ));
+            }
 
             let target_tool = {
                 let guard = registry.read().await;

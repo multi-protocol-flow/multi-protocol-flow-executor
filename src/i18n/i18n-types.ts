@@ -8176,6 +8176,47 @@ type RootTranslation = {
 		 * @param {number} rows
 		 */
 		csv_row_col_summary: RequiredParams<'cols' | 'rows'>
+		external_run: {
+			/**
+			 * C​L​I
+			 */
+			source_cli: string
+			/**
+			 * M​C​P
+			 */
+			source_mcp: string
+			/**
+			 * 运​行​中
+			 */
+			running: string
+			/**
+			 * 成​功
+			 */
+			success: string
+			/**
+			 * 失​败
+			 */
+			failed: string
+			/**
+			 * 已​取​消
+			 */
+			cancelled: string
+			/**
+			 * {​c​o​m​p​l​e​t​e​d​}​/​{​t​o​t​a​l​}​ ​节​点
+			 * @param {number} completed
+			 * @param {number} total
+			 */
+			progress: RequiredParams<'completed' | 'total'>
+			/**
+			 * {​m​s​}​ ​m​s
+			 * @param {number} ms
+			 */
+			duration: RequiredParams<'ms'>
+			/**
+			 * 关​闭
+			 */
+			dismiss: string
+		}
 	}
 	settings: {
 		/**
@@ -24603,6 +24644,44 @@ export type TranslationFunctions = {
 		 * {rows} 行 × {cols} 列
 		 */
 		csv_row_col_summary: (arg: { cols: number, rows: number }) => LocalizedString
+		external_run: {
+			/**
+			 * CLI
+			 */
+			source_cli: () => LocalizedString
+			/**
+			 * MCP
+			 */
+			source_mcp: () => LocalizedString
+			/**
+			 * 运行中
+			 */
+			running: () => LocalizedString
+			/**
+			 * 成功
+			 */
+			success: () => LocalizedString
+			/**
+			 * 失败
+			 */
+			failed: () => LocalizedString
+			/**
+			 * 已取消
+			 */
+			cancelled: () => LocalizedString
+			/**
+			 * {completed}/{total} 节点
+			 */
+			progress: (arg: { completed: number, total: number }) => LocalizedString
+			/**
+			 * {ms} ms
+			 */
+			duration: (arg: { ms: number }) => LocalizedString
+			/**
+			 * 关闭
+			 */
+			dismiss: () => LocalizedString
+		}
 	}
 	settings: {
 		/**

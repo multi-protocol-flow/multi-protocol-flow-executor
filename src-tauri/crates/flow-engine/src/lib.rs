@@ -105,6 +105,10 @@ pub use flow_engine_executor::stress_test;
 // Wave 8: 节点注册表
 pub use flow_engine_executor::default_registry;
 
+// GUI 本地实例 loopback 桥（CLI / MCP / 宿主共用）
+pub mod gui_bridge;
+// 流程文件编辑操作（CLI / MCP 共享的文件级实现）
+pub mod flow_edit;
 // 插件系统（sidecar 插件进程；`plugin-manager` 特性门控，与 `protocol-*` 无关）
 pub mod mcp_server;
 pub mod mcp_supervisor;

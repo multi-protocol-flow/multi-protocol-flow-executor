@@ -14,6 +14,7 @@ import { flowFileToolHandlers } from './tools/flowFileTools';
 import { datasourcePluginToolHandlers } from './tools/datasourcePluginTools';
 import { pluginToolHandlers } from './tools/pluginTools';
 import { envAndSettingsToolHandlers } from './tools/envAndSettingsTools';
+import { flowVariableToolHandlers } from './tools/flowVariableTools';
 import { executionToolHandlers } from './tools/executionTools';
 import { workspaceToolHandlers } from './tools/workspaceTools';
 import { terminalToolHandlers } from './tools/terminalTools';
@@ -111,6 +112,15 @@ const ALL_HANDLERS: Record<
   update_theme_or_locale: (args) =>
     envAndSettingsToolHandlers.update_theme_or_locale(
       args as Parameters<typeof envAndSettingsToolHandlers.update_theme_or_locale>[0],
+    ),
+
+  set_flow_variable: (args) =>
+    flowVariableToolHandlers.set_flow_variable(
+      args as Parameters<typeof flowVariableToolHandlers.set_flow_variable>[0],
+    ),
+  remove_flow_variable: (args) =>
+    flowVariableToolHandlers.remove_flow_variable(
+      args as Parameters<typeof flowVariableToolHandlers.remove_flow_variable>[0],
     ),
 
   validate_flow: () => executionToolHandlers.validate_flow(),

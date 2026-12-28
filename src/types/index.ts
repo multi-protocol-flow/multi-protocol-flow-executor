@@ -312,3 +312,15 @@ export {
   isDynamicVariable,
   getDynamicVariablesByCategory,
 } from './dynamicVariable';
+
+// 外部运行（CLI / MCP）联动类型
+export type {
+  ExternalRunSource,
+  ExternalRunStatus,
+  ExternalNodeStatus,
+  McpTelemetryPayload,
+  ExternalRunState,
+  ExternalRunEventPayload,
+  ExternalToolCallEvent,
+  ExternalToolCallOutcome,
+} from './externalRun';
