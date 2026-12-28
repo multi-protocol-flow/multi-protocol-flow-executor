@@ -10,7 +10,7 @@ authors.workspace = true
 [dependencies]
 flow-engine-core = { path = "../flow-engine-core" }
 async-trait = { workspace = true }
-rquickjs = { version = "0.7", features = ["chrono", "array-buffer"] }
+rquickjs = { version = "0.15", features = ["chrono", "array-buffer"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
