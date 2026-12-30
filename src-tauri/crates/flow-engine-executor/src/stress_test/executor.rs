@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rand::Rng;
+use rand::RngExt;
 use tokio::sync::{broadcast, mpsc, RwLock};
 use uuid::Uuid;
 
@@ -705,7 +705,7 @@ impl StressTestExecutor {
                         &csv_rows[iteration_index as usize % csv_rows.len()]
                     }
                     DataPickStrategy::Random => {
-                        let idx = rand::thread_rng().gen_range(0..csv_rows.len());
+                        let idx = rand::rng().random_range(0..csv_rows.len());
                         &csv_rows[idx]
                     }
                     DataPickStrategy::Unique => {

@@ -21,7 +21,7 @@ publish = false
 bit-set = { version = "0.11" }
 bit-vec = { version = "0.10" }
 crc32fast = { version = "1" }
-digest = { version = "0.10", features = ["mac", "std"] }
+digest = { version = "0.11", features = ["alloc", "mac", "oid"] }
 fastrand = { version = "2" }
 flate2 = { version = "1" }
 foldhash = { version = "0.2" }
@@ -32,6 +32,7 @@ futures-sink = { version = "0.3" }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
+hashbrown = { version = "0.17" }
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "server-auto"] }
 icu_properties = { version = "2" }
@@ -43,7 +44,6 @@ once_cell = { version = "1" }
 percent-encoding = { version = "2" }
 phf_shared = { version = "0.14" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
-rand = { version = "0.10" }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "dfa-search", "hybrid", "meta", "nfa-backtrack", "perf-inline", "perf-literal", "std", "unicode"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "logging", "std", "tls12"] }
@@ -75,10 +75,12 @@ bit-set = { version = "0.11" }
 bit-vec = { version = "0.10" }
 cc = { version = "1", default-features = false, features = ["parallel"] }
 crc32fast = { version = "1" }
+digest = { version = "0.11", features = ["alloc", "mac", "oid"] }
 fastrand = { version = "2" }
 flate2 = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
+hashbrown = { version = "0.17" }
 icu_properties = { version = "2" }
 log = { version = "0.4", default-features = false, features = ["kv", "std"] }
 memchr = { version = "2" }

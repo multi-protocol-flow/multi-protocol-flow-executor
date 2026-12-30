@@ -508,7 +508,7 @@ function CanvasDiffTabInner({
           onNodeClick={handleNodeClick}
           onPaneClick={handlePaneClick}
           fitView
-          fitViewOptions={{ padding: 0.2 }}
+          fitViewOptions={{ padding: '20%' }}
           minZoom={0.1}
           maxZoom={1.35}
           proOptions={{ hideAttribution: true }}

@@ -349,7 +349,7 @@ function FlowCanvasInner() {
       fittedFlowUuidRef.current = flow.uuid;
       // 首次加载或切换流程时即时居中适配，无须等待 300ms 缩放动画
       setTimeout(() => {
-        fitView({ padding: 0.4, duration: 0 });
+        fitView({ padding: '40%', duration: 0 });
       }, 50);
     }
   }, [flow?.uuid, fitView]);
@@ -381,7 +381,7 @@ function FlowCanvasInner() {
     const handleResize = () => {
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        fitView({ padding: 0.4, duration: 200 });
+        fitView({ padding: '40%', duration: 200 });
       }, 200);
     };
 
@@ -825,7 +825,7 @@ function FlowCanvasInner() {
   useEffect(() => {
     const handler = () => {
       if (flow) {
-        fitView({ padding: 0.4, duration: 300 });
+        fitView({ padding: '40%', duration: 300 });
       }
     };
     window.addEventListener('trigger-fit-view', handler);

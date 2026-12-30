@@ -17,8 +17,8 @@ import {
   type Connection,
   type Edge,
   type Node,
-  type NodeChange,
-  type EdgeChange,
+  NodeChangeset,
+  EdgeChangeset,
   type DefaultEdgeOptions,
   type FitViewOptions,
   type ProOptions,
@@ -131,7 +131,7 @@ const edgeTypes = {
 };
 
 const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = { type: 'custom', animated: false };
-const FIT_VIEW_OPTIONS: FitViewOptions = { padding: 0.4 };
+const FIT_VIEW_OPTIONS: FitViewOptions = { padding: '40%' };
 const PRO_OPTIONS: ProOptions = { hideAttribution: true };
 const DELETE_KEY_CODES: string[] = ['Backspace', 'Delete'];
 
@@ -230,7 +230,7 @@ export const FlowSurface = memo(function FlowSurface({
     if (loopFitTimerRef.current !== null) clearTimeout(loopFitTimerRef.current);
     loopFitTimerRef.current = setTimeout(() => {
       loopFitTimerRef.current = null;
-      fitView({ padding: 0.3, duration: 250 });
+      fitView({ padding: '30%', duration: 250 });
     }, 80);
   }, [loopPath, flow, activeStage, fitView]);
 
@@ -647,22 +647,22 @@ export const FlowSurface = memo(function FlowSurface({
   );
 
   const handleNodesChange = useCallback(
-    (changes: NodeChange[]) => {
-      const nonRemoveChanges = changes.filter((c) => c.type !== 'remove');
+    (changes: NodeChangeset<Node>) => {
+      const nonRemoveChanges = changes.toArray().filter((c) => c.type !== 'remove');
       if (nonRemoveChanges.length > 0) {
-        onNodesChange(nonRemoveChanges);
+        onNodesChange(new NodeChangeset<Node>(nonRemoveChanges));
       }
     },
     [onNodesChange],
   );
 
   const handleEdgesChange = useCallback(
-    (changes: EdgeChange[]) => {
-      const removeChanges = changes.filter((c) => c.type === 'remove');
-      const otherChanges = changes.filter((c) => c.type !== 'remove');
+    (changes: EdgeChangeset<Edge>) => {
+      const removeChanges = changes.getByType('remove');
+      const otherChanges = changes.toArray().filter((c) => c.type !== 'remove');
 
       if (otherChanges.length > 0) {
-        onEdgesChange(otherChanges);
+        onEdgesChange(new EdgeChangeset<Edge>(otherChanges));
       }
 
       if (removeChanges.length > 0) {
@@ -683,7 +683,7 @@ export const FlowSurface = memo(function FlowSurface({
       batchUpdateNodePositions(positions);
 
       setTimeout(() => {
-        fitView({ padding: 0.4, duration: 300 });
+        fitView({ padding: '40%', duration: 300 });
       }, 150);
     },
     [flow, activeStage, loopPath, batchUpdateNodePositions, fitView],
@@ -700,7 +700,7 @@ export const FlowSurface = memo(function FlowSurface({
     batchUpdateNodePositions(positions);
 
     setTimeout(() => {
-      fitView({ padding: 0.2, duration: 300 });
+      fitView({ padding: '20%', duration: 300 });
     }, 150);
   }, [flow, activeStage, loopPath, batchUpdateNodePositions, fitView, containerRef]);
 
@@ -801,7 +801,7 @@ export const FlowSurface = memo(function FlowSurface({
       maxZoom={1.35}
       selectionMode={SelectionMode.Partial}
       proOptions={PRO_OPTIONS}
-      colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
+      forceColorMode={resolvedTheme}
       elevateNodesOnSelect={true}
       autoPanOnNodeDrag={true}
       autoPanOnConnect={true}
