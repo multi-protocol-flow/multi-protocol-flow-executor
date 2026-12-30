@@ -1,4 +1,6 @@
 
+@layer theme, base, xyflow, components, utilities;
+
 @import "tw-animate-css";
 
 @source "../src/**/*.{js,ts,jsx,tsx}";
