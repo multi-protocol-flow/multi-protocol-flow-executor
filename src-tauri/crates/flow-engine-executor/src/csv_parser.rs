@@ -87,9 +87,9 @@ fn detect_encoding(raw: &[u8]) -> String {
     }
 
     // chardetng 启发式检测
-    let mut detector = chardetng::EncodingDetector::new();
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     detector.feed(raw, true);
-    let encoding = detector.guess(None, true);
+    let encoding = detector.guess(None, chardetng::Utf8Detection::Allow);
 
     // 将编码名标准化为小写
     let name = encoding.name().to_lowercase();
