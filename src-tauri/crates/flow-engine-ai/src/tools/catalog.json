@@ -869,5 +869,47 @@
         ]
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_flow_variable",
+      "description": "Set a flow fallback variable in the active flow's initial_variables (not environment files).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Variable name"
+          },
+          "value": {
+            "description": "Variable value (JSON value)"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remove_flow_variable",
+      "description": "Remove a flow fallback variable from the active flow's initial_variables.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Variable name"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    }
   }
 ]

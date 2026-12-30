@@ -56,6 +56,7 @@ fn write_flow_fixture(path: &Path) {
 fn setup_env() -> TestEnv {
     for var in [
         "MPE_CONFIG",
+        "MPE_HOME",
         "MPE_FLOWS_DIR",
         "MPE_REPORTS_DIR",
         "MPE_PLUGIN_DIR",
@@ -76,9 +77,12 @@ fn setup_env() -> TestEnv {
     let plugins = tmp.path().join("plugins");
     let envs = tmp.path().join("environments");
     let workspace = tmp.path().join("workspace");
-    for d in [&flows, &reports, &plugins, &envs, &workspace] {
+    let home = tmp.path().join("home");
+    for d in [&flows, &reports, &plugins, &envs, &workspace, &home] {
         std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("{e}"));
     }
+    // 隔离 GUI 实例元数据，避免测试路由到机器上真实运行的 GUI
+    std::env::set_var("MPE_HOME", &home);
     let config_path = tmp.path().join("config.toml");
     let config = format!(
         "[storage]\nflows_dir = {:?}\nreports_dir = {:?}\nplugins_dir = {:?}\nenvironments_dir = {:?}\n",
@@ -256,7 +260,7 @@ async fn headless_batch_pipeline_persists_and_passes_validation() {
     for req in &reqs {
         let parsed: Value = serde_json::from_str(req).unwrap_or_else(|e| panic!("{e}"));
         let tools = parsed["tools"].as_array().unwrap_or_else(|| panic!("no tools"));
-        assert_eq!(tools.len(), 35);
+        assert_eq!(tools.len(), 37);
         let messages = parsed["messages"].as_array().unwrap_or_else(|| panic!("no messages"));
         assert_eq!(messages[0]["role"], "system");
         assert!(messages[0]["content"]

@@ -106,8 +106,10 @@ fn js_value_to_json_at(value: &Value, depth: usize) -> Option<serde_json::Value>
         return Some(number_to_json(n));
     }
     if let Some(s) = value.as_string() {
-        // 原样保留：不再把字符串二次解析成 JSON（那会把 "123" 变成数字、把 "null" 变成 null）
-        return s.to_string().ok().map(Json::String);
+        // 原样保留：不再把字符串二次解析成 JSON（那会把 "123" 变成数字、把 "null" 变成 null）。
+        // rquickjs 0.15 的 `String::to_string` 走 `CString::validate`（非法 UTF-8/WTF-8 报错），
+        // 这里用 `to_string_lossy` 把孤立代理项等非法序列替换为 U+FFFD，避免静默丢弃整个属性。
+        return s.to_string_lossy().ok().map(Json::String);
     }
     if depth >= MAX_JS_JSON_DEPTH {
         return Some(Json::Null);
@@ -137,14 +139,18 @@ fn js_value_to_json_at(value: &Value, depth: usize) -> Option<serde_json::Value>
     }
 
     let mut map = serde_json::Map::new();
-    for key in Object::keys::<String>(&obj).filter_map(|k| k.ok()) {
-        let Ok(prop) = obj.get::<_, Value>(key.as_str()) else {
+    for js_key in Object::keys::<rquickjs::String>(&obj).filter_map(|k| k.ok()) {
+        // 用原始 JS 字符串取属性，再转 lossy 键名（避免孤立代理项键查不到值）
+        let Ok(prop) = obj.get::<_, Value>(js_key.clone()) else {
             continue;
         };
         // `JSON.stringify` 丢弃 undefined 属性（数组元素则落成 null，见上面的分支）
         if prop.is_undefined() {
             continue;
         }
+        let Ok(key) = js_key.to_string_lossy() else {
+            continue;
+        };
         if let Some(converted) = js_value_to_json_at(&prop, depth + 1) {
             map.insert(key, converted);
         }
@@ -180,7 +186,7 @@ fn to_object_map(value: &Value) -> serde_json::Map<String, serde_json::Value> {
 
 /// `pick` / `omit` 的键列表参数：接受原生数组 `['a','b']`，也兼容旧的 JSON 字符串 `'["a","b"]'`
 fn coerce_key_list(value: &Value) -> Vec<String> {
-    if let Some(s) = value.as_string().and_then(|s| s.to_string().ok()) {
+    if let Some(s) = value.as_string().and_then(|s| s.to_string_lossy().ok()) {
         if let Ok(list) = serde_json::from_str::<Vec<String>>(&s) {
             return list;
         }
@@ -827,7 +833,7 @@ impl ScriptExecutionContext {
         util_obj.set(
             "hmacSha256",
             Func::from(move |key: String, data: String| -> String {
-                use hmac::{Hmac, Mac};
+                use hmac::{Hmac, KeyInit, Mac};
                 use sha2::Sha256;
                 type HmacSha256 = Hmac<Sha256>;
                 let mut mac = match HmacSha256::new_from_slice(key.as_bytes()) {
@@ -843,7 +849,7 @@ impl ScriptExecutionContext {
         util_obj.set(
             "hmacSha512",
             Func::from(move |key: String, data: String| -> String {
-                use hmac::{Hmac, Mac};
+                use hmac::{Hmac, KeyInit, Mac};
                 use sha2::Sha512;
                 type HmacSha512 = Hmac<Sha512>;
                 let mut mac = match HmacSha512::new_from_slice(key.as_bytes()) {
@@ -907,7 +913,7 @@ impl ScriptExecutionContext {
                     return true;
                 }
                 if let Some(s) = v.as_string() {
-                    if let Ok(s) = s.to_string() {
+                    if let Ok(s) = s.to_string_lossy() {
                         return s.is_empty();
                     }
                 }
@@ -1160,7 +1166,7 @@ impl ScriptExecutionContext {
             Func::from(move |value: Value, path: String| -> String {
                 use jsonpath_rust::JsonPath;
                 // 字符串入参按 JSON 文本解析（保留旧调用方式），其他类型直接转换
-                let subject = match value.as_string().and_then(|s| s.to_string().ok()) {
+                let subject = match value.as_string().and_then(|s| s.to_string_lossy().ok()) {
                     Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
                         Ok(parsed) => parsed,
                         Err(_) => return "[]".to_string(),
@@ -3714,6 +3720,50 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
             assert!(dynamic_res.starts_with("ID: "));
             assert_eq!(dynamic_res.len(), 4 + 36);
+        });
+    }
+
+    /// 非法 UTF-8/WTF-8（孤立代理项）转为 U+FFFD，不静默丢弃属性/键/变量
+    #[test]
+    fn test_js_string_invalid_wtf8_is_lossy() {
+        let rt = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
+        let ctx = Context::full(&rt).unwrap_or_else(|e| panic!("{e}"));
+        let script_ctx = ScriptExecutionContext::new();
+
+        ctx.with(|ctx| {
+            script_ctx
+                .register_all_apis(&ctx)
+                .unwrap_or_else(|e| panic!("{e}"));
+
+            // 字符串值：WTF-8 孤立代理项按 UTF-8 lossy 转换为 U+FFFD 序列（不丢弃）
+            let value_json: String = ctx
+                .eval(r#"fn.util.jsonStringify('\uD800', 0)"#)
+                .catch(&ctx)
+                .unwrap_or_else(|e| panic!("{e}"));
+            let lossy: String =
+                serde_json::from_str(&value_json).unwrap_or_else(|e| panic!("{value_json} -> {e}"));
+            assert!(!lossy.is_empty());
+            assert!(lossy.chars().all(|c| c == '\u{FFFD}'));
+
+            // 对象键：孤立代理项键仍能取到值，并以 lossy 键名保留
+            let object_json: String = ctx
+                .eval(r#"fn.util.jsonStringify({s: '\uD800', '\uDC00': 1}, 0)"#)
+                .catch(&ctx)
+                .unwrap_or_else(|e| panic!("{e}"));
+            let object: serde_json::Value = serde_json::from_str(&object_json)
+                .unwrap_or_else(|e| panic!("{object_json} -> {e}"));
+            assert_eq!(object["s"], serde_json::Value::String(lossy.clone()));
+            assert_eq!(object[&lossy], serde_json::json!(1));
+
+            // 变量池：值以 lossy 字符串保留
+            let _: () = ctx
+                .eval(r#"fn.variables.set('bad', '\uD800')"#)
+                .catch(&ctx)
+                .unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(
+                script_ctx.variables.borrow().get("bad"),
+                Some(&serde_json::Value::String(lossy))
+            );
         });
     }
 }

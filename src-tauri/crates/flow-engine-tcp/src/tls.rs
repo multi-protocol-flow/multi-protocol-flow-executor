@@ -71,12 +71,13 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
 // CryptoProvider 初始化
 // ---------------------------------------------------------------------------
 
-/// 确保已安装 CryptoProvider（幂等，多次调用安全）
+/// 安装并返回 aws-lc-rs `CryptoProvider`
 ///
 /// rustls 0.23 需要在首次创建 `ClientConfig` 前安装 `CryptoProvider`。
-/// 此函数使用 ring 作为加密后端。
-fn ensure_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let _ = provider.clone().install_default();
+    Arc::new(provider)
 }
 
 // ---------------------------------------------------------------------------
@@ -91,8 +92,6 @@ fn ensure_crypto_provider() {
 /// # 返回
 /// Success返回 `TlsConnector`，`Failed返回Error描述`。
 pub fn create_tls_connector(skip_verify: bool) -> Result<TlsConnector, String> {
-    ensure_crypto_provider();
-
     let config = if skip_verify {
         create_skip_verify_config()?
     } else {
@@ -107,7 +106,9 @@ pub fn create_tls_connector(skip_verify: bool) -> Result<TlsConnector, String> {
 /// 使用自定义的 `NoVerifier` 跳过所有证书验证。
 /// **警告**: 仅用于开发/测试环境。
 fn create_skip_verify_config() -> Result<ClientConfig, String> {
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Failed to initialize TLS protocol versions: {}", e))?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerifier))
         .with_no_client_auth();
@@ -121,7 +122,9 @@ fn create_standard_config() -> Result<ClientConfig, String> {
     let root_store =
         rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Failed to initialize TLS protocol versions: {}", e))?
         .with_root_certificates(root_store)
         .with_no_client_auth();
     Ok(config)
@@ -142,8 +145,6 @@ pub fn create_tls_connector_with_ca(
     skip_verify: bool,
     ca_cert_pem: Option<&[u8]>,
 ) -> Result<TlsConnector, String> {
-    ensure_crypto_provider();
-
     if skip_verify {
         // 跳过验证模式不需要 CA 证书
         let config = create_skip_verify_config()?;
@@ -166,7 +167,9 @@ pub fn create_tls_connector_with_ca(
         }
     }
 
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Failed to initialize TLS protocol versions: {}", e))?
         .with_root_certificates(root_store)
         .with_no_client_auth();
 

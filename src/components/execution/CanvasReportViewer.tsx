@@ -391,7 +391,7 @@ function CanvasReportViewerInner({
   useEffect(() => {
     if (nodes.length > 0) {
       const timer = setTimeout(() => {
-        fitView({ padding: 0.3, duration: 200 });
+        fitView({ padding: '30%', duration: 200 });
       }, 100);
       return () => clearTimeout(timer);
     }

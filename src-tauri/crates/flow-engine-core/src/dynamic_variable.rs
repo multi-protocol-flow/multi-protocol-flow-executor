@@ -4,8 +4,8 @@
 //! 所有变量均在内存中根据内置词表及随机数生成器即时生成，无沉重三方依赖。
 
 use chrono::{Duration, SecondsFormat, Utc};
-use rand::seq::SliceRandom;
-use rand::Rng;
+use rand::seq::IndexedRandom;
+use rand::RngExt;
 
 /// 支持的所有动态变量名称列表
 pub const DYNAMIC_VARIABLE_NAMES: &[&str] = &[
@@ -284,7 +284,7 @@ pub fn is_dynamic_variable(name: &str) -> bool {
 ///
 /// 若变量名不在受支持列表中，返回 `None`。
 pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     match name {
         // 通用标识
@@ -295,42 +295,49 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
         "$timestampMs" => Some(Utc::now().timestamp_millis().to_string()),
         "$isoTimestamp" => Some(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)),
         "$randomDatePast" => {
-            let days = rng.gen_range(1..=365);
+            let days = rng.random_range(1..=365);
             let dt = Utc::now() - Duration::days(days);
             Some(dt.to_rfc3339_opts(SecondsFormat::Secs, true))
         }
         "$randomDateFuture" => {
-            let days = rng.gen_range(1..=365);
+            let days = rng.random_range(1..=365);
             let dt = Utc::now() + Duration::days(days);
             Some(dt.to_rfc3339_opts(SecondsFormat::Secs, true))
         }
         "$randomDateRecent" => {
-            let days = rng.gen_range(1..=30);
+            let days = rng.random_range(1..=30);
             let dt = Utc::now() - Duration::days(days);
             Some(dt.to_rfc3339_opts(SecondsFormat::Secs, true))
         }
 
         // 随机数值与格式
-        "$randomInt" => Some(rng.gen_range(0..=1000).to_string()),
+        "$randomInt" => Some(rng.random_range(0..=1000).to_string()),
         "$randomPrice" => {
-            let price: f64 = rng.gen_range(1.0..=999.99);
+            let price: f64 = rng.random_range(1.0..=999.99);
             Some(format!("{:.2}", price))
         }
-        "$randomBoolean" => Some(if rng.gen_bool(0.5) { "true" } else { "false" }.to_string()),
+        "$randomBoolean" => Some(
+            if rng.random_bool(0.5) {
+                "true"
+            } else {
+                "false"
+            }
+            .to_string(),
+        ),
         "$randomAlphaNumeric" => {
             let s: String = (0..8)
-                .map(|_| rng.sample(rand::distributions::Alphanumeric) as char)
+                .map(|_| rng.sample(rand::distr::Alphanumeric) as char)
                 .collect();
             Some(s)
         }
         "$randomString" => {
             let s: String = (0..8)
-                .map(|_| (b'a' + rng.gen_range(0..26)) as char)
+                .map(|_| (b'a' + rng.random_range(0..26)) as char)
                 .collect();
             Some(s)
         }
         "$randomHexColor" => {
-            let hex_val: u32 = rng.gen_range(0..=0xffffff);
+            let hex_val: u32 = rng.random_range(0..=0xffffff);
             Some(format!("#{:06x}", hex_val))
         }
         "$randomColor" => Some(
@@ -341,41 +348,41 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
                 .to_string(),
         ),
         "$randomSemver" => {
-            let major = rng.gen_range(0..=5);
-            let minor = rng.gen_range(0..=20);
-            let patch = rng.gen_range(0..=99);
+            let major = rng.random_range(0..=5);
+            let minor = rng.random_range(0..=20);
+            let patch = rng.random_range(0..=99);
             Some(format!("{}.{}.{}", major, minor, patch))
         }
 
         // 网络通信
         "$randomIP" => {
-            let o1 = rng.gen_range(1..=254);
-            let o2 = rng.gen_range(0..=255);
-            let o3 = rng.gen_range(0..=255);
-            let o4 = rng.gen_range(1..=254);
+            let o1 = rng.random_range(1..=254);
+            let o2 = rng.random_range(0..=255);
+            let o3 = rng.random_range(0..=255);
+            let o4 = rng.random_range(1..=254);
             Some(format!("{}.{}.{}.{}", o1, o2, o3, o4))
         }
         "$randomIPV6" => Some(format!(
             "{:04x}:{:04x}:{:04x}:{:04x}:{:04x}:{:04x}:{:04x}:{:04x}",
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>(),
-            rng.gen::<u16>()
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>(),
+            rng.random::<u16>()
         )),
         "$randomMACAddress" => Some(format!(
             "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-            rng.gen::<u8>(),
-            rng.gen::<u8>(),
-            rng.gen::<u8>(),
-            rng.gen::<u8>(),
-            rng.gen::<u8>(),
-            rng.gen::<u8>()
+            rng.random::<u8>(),
+            rng.random::<u8>(),
+            rng.random::<u8>(),
+            rng.random::<u8>(),
+            rng.random::<u8>(),
+            rng.random::<u8>()
         )),
-        "$randomPort" => Some(rng.gen_range(1024..=65535).to_string()),
+        "$randomPort" => Some(rng.random_range(1024..=65535).to_string()),
         "$randomUrl" => {
             let domain = DOMAINS.choose(&mut rng).copied().unwrap_or("example.com");
             let word = WORDS.choose(&mut rng).copied().unwrap_or("api");
@@ -411,7 +418,7 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
         }
         "$randomUserName" => {
             let first = FIRST_NAMES.choose(&mut rng).copied().unwrap_or("alex");
-            let num = rng.gen_range(10..=9999);
+            let num = rng.random_range(10..=9999);
             Some(format!("{}{}", first.to_lowercase(), num))
         }
         "$randomJobTitle" => Some(
@@ -427,7 +434,7 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
             let first = FIRST_NAMES.choose(&mut rng).copied().unwrap_or("alex");
             let last = LAST_NAMES.choose(&mut rng).copied().unwrap_or("smith");
             let domain = DOMAINS.choose(&mut rng).copied().unwrap_or("example.com");
-            let num = rng.gen_range(1..=99);
+            let num = rng.random_range(1..=99);
             Some(format!(
                 "{}.{}{}@{}",
                 first.to_lowercase(),
@@ -443,7 +450,7 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
                 .choose(&mut rng)
                 .copied()
                 .unwrap_or("example.com");
-            let num = rng.gen_range(1..=99);
+            let num = rng.random_range(1..=99);
             Some(format!(
                 "{}.{}{}@{}",
                 first.to_lowercase(),
@@ -453,9 +460,9 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
             ))
         }
         "$randomPhoneNumber" | "$randomPhone" => {
-            let area = rng.gen_range(200..=999);
-            let prefix = rng.gen_range(200..=999);
-            let line = rng.gen_range(1000..=9999);
+            let area = rng.random_range(200..=999);
+            let prefix = rng.random_range(200..=999);
+            let line = rng.random_range(1000..=9999);
             Some(format!("+1-{:03}-{:03}-{:04}", area, prefix, line))
         }
 
@@ -468,7 +475,7 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
                 .to_string(),
         ),
         "$randomWords" => {
-            let count = rng.gen_range(3..=5);
+            let count = rng.random_range(3..=5);
             let words: Vec<&str> = (0..count)
                 .map(|_| WORDS.choose(&mut rng).copied().unwrap_or("word"))
                 .collect();
@@ -498,11 +505,11 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
             Some(code.to_string())
         }
         "$randomLatitude" => {
-            let lat: f64 = rng.gen_range(-90.0..=90.0);
+            let lat: f64 = rng.random_range(-90.0..=90.0);
             Some(format!("{:.6}", lat))
         }
         "$randomLongitude" => {
-            let lon: f64 = rng.gen_range(-180.0..=180.0);
+            let lon: f64 = rng.random_range(-180.0..=180.0);
             Some(format!("{:.6}", lon))
         }
         "$randomCurrencyCode" => Some(
@@ -520,12 +527,12 @@ pub fn resolve_dynamic_variable(name: &str) -> Option<String> {
                 .to_string(),
         ),
         "$randomStreetAddress" => {
-            let num = rng.gen_range(100..=9999);
+            let num = rng.random_range(100..=9999);
             let street = LAST_NAMES.choose(&mut rng).copied().unwrap_or("Main");
             Some(format!("{} {} St", num, street))
         }
         "$randomPostalCode" => {
-            let code = rng.gen_range(10000..=99999);
+            let code = rng.random_range(10000..=99999);
             Some(format!("{:05}", code))
         }
 

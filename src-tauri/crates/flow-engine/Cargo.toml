@@ -63,6 +63,7 @@ proptest = "1.4"
 assert_cmd = "2.0"
 predicates = "3"
 futures-util = { workspace = true }
+rustls = { workspace = true }
 
 [lints]
 workspace = true

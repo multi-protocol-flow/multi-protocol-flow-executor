@@ -216,6 +216,8 @@ impl HostToolContext {
             "list_environments" => self.tool_list_environments().await,
             "set_environment_variable" => self.tool_set_environment_variable(&args).await,
             "switch_active_environment" => self.tool_switch_active_environment(&args).await,
+            "set_flow_variable" => self.tool_set_flow_variable(&args).await,
+            "remove_flow_variable" => self.tool_remove_flow_variable(&args).await,
             "validate_flow" => self.tool_validate_flow().await,
             "run_flow" => self.tool_run_flow().await,
             "cancel_flow_execution" => Ok(json!({
@@ -1347,6 +1349,47 @@ impl HostToolContext {
             "key": key,
             "value": value,
         }))
+    }
+
+    async fn tool_set_flow_variable(&self, args: &Value) -> Result<Value, String> {
+        let key = args
+            .get("key")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Missing required \"key\".".to_string())?
+            .to_string();
+        let value = args.get("value").cloned().unwrap_or(Value::Null);
+        let mut flow = self.require_flow().await?;
+        let vars = flow.initial_variables.get_or_insert_with(HashMap::new);
+        vars.insert(key.clone(), value);
+        self.commit_flow(flow).await?;
+        Ok(json!({ "success": true, "key": key }))
+    }
+
+    async fn tool_remove_flow_variable(&self, args: &Value) -> Result<Value, String> {
+        let key = args
+            .get("key")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Missing required \"key\".".to_string())?
+            .to_string();
+        let mut flow = self.require_flow().await?;
+        let removed = flow
+            .initial_variables
+            .as_mut()
+            .and_then(|vars| vars.remove(&key));
+        if removed.is_none() {
+            return Err(format!("Variable \"{key}\" not found."));
+        }
+        if flow
+            .initial_variables
+            .as_ref()
+            .is_some_and(|vars| vars.is_empty())
+        {
+            flow.initial_variables = None;
+        }
+        self.commit_flow(flow).await?;
+        Ok(json!({ "success": true, "key": key }))
     }
 
     async fn tool_switch_active_environment(&self, args: &Value) -> Result<Value, String> {

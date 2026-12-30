@@ -93,6 +93,58 @@ impl CliAgentHost {
             .and_then(Weak::upgrade)
     }
 
+    /// 流程编辑类工具：GUI 运行中时路由给 GUI 前端执行（单写者），并刷新本地上下文
+    async fn execute_tool_routed(&self, tool_name: &str, args: Value) -> Result<Value, String> {
+        const GUI_ROUTED_TOOLS: &[&str] = &[
+            "add_node",
+            "update_node_config",
+            "connect_nodes",
+            "disconnect_nodes",
+            "delete_nodes",
+            "clear_canvas",
+            "batch_create_pipeline",
+            "auto_layout",
+            "generate_or_update_script",
+            "set_flow_variable",
+            "remove_flow_variable",
+            "save_current_flow",
+        ];
+
+        if GUI_ROUTED_TOOLS.contains(&tool_name) {
+            let flow = { self.ctx.active_flow.read().await.clone() };
+            let has_path = { self.ctx.active_flow_path.read().await.is_some() };
+            if let (Some(flow), true) = (flow, has_path) {
+                if let Some(gui) = flow_engine::gui_bridge::find_running_gui().await {
+                    let request = flow_engine::gui_bridge::ToolCallRequest {
+                        flow_uuid: Some(flow.uuid.clone()),
+                        flows_dir: Some(self.ctx.flows_dir.to_string_lossy().to_string()),
+                        tool: tool_name.to_string(),
+                        arguments: args.clone(),
+                    };
+                    let outcome = flow_engine::gui_bridge::send_tool_call(&gui, &request)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if !outcome.ok {
+                        return Err(outcome
+                            .error
+                            .unwrap_or_else(|| "GUI tool call failed".to_string()));
+                    }
+                    // 从磁盘刷新上下文，使后续 headless 读工具看到 GUI 已保存的最新流程
+                    let (flow_file, path) =
+                        flow_engine::storage::load_flow_file_with_path(&flow.uuid, &self.ctx.flows_dir)?;
+                    *self.ctx.active_flow.write().await = Some(flow_file.flow);
+                    *self.ctx.active_flow_path.write().await = Some(path);
+                    self.refresh_summary().await;
+                    return Ok(outcome
+                        .result
+                        .unwrap_or_else(|| serde_json::json!({ "success": true })));
+                }
+            }
+        }
+
+        self.ctx.execute_tool(tool_name, args).await
+    }
+
     async fn refresh_summary(&self) {
         let flow = { self.ctx.active_flow.read().await.clone() };
         let env = { self.ctx.active_environment.read().await.clone() };
@@ -112,7 +164,7 @@ impl AgentHost for CliAgentHost {
     async fn dispatch_tool(&self, tool_name: &str, args: Value) -> Result<Value, String> {
         if let Some(control) = self.lock_control() {
             let result = tokio::select! {
-                res = self.ctx.execute_tool(tool_name, args) => res,
+                res = self.execute_tool_routed(tool_name, args) => res,
                 _ = control.wait_session_cancelled() => {
                     return Err("Execution aborted by user.".to_string());
                 }
@@ -120,7 +172,7 @@ impl AgentHost for CliAgentHost {
             self.refresh_summary().await;
             result
         } else {
-            let result = self.ctx.execute_tool(tool_name, args).await;
+            let result = self.execute_tool_routed(tool_name, args).await;
             self.refresh_summary().await;
             result
         }

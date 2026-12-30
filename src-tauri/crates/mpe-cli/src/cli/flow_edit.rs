@@ -1,33 +1,80 @@
 //! mpe flow edit subcommand — node/connection/variable CRUD operations
+//!
+//! GUI 运行时通过 loopback `/tool-call` 把编辑交给 GUI 前端执行（单写者，画布即时反映）；
+//! GUI 未运行时走 `flow_engine::flow_edit` 的本地文件实现。两种路径输出格式一致。
 
 use super::config::AppConfig;
 use super::output::CliOutput;
 use super::CliError;
 use super::FlowEditCommands;
 
-use flow_engine::connection::Connection;
-use flow_engine::node::{Node, NodePosition};
-use flow_engine::node_config::NodeData;
-use flow_engine::node_types;
-use std::collections::HashMap;
+use flow_engine::flow::Flow;
+use flow_engine::flow_edit::FlowEditError;
+use flow_engine::gui_bridge::{send_tool_call, ToolCallRequest};
+use flow_engine::storage::FlowFile;
+use std::path::Path;
 
-/// Execute flow edit subcommand
-pub async fn execute(_format: &str, command: FlowEditCommands) -> Result<(), CliError> {
-    let config = AppConfig::load().map_err(CliError::Config)?;
-    let flows_dir = &config.flows_dir;
+/// 将 `FlowEditError` 映射为 `CliError`（保持参数错误与执行错误的分类）
+fn to_cli_error(e: FlowEditError) -> CliError {
+    match e {
+        FlowEditError::InvalidArgs(msg) => CliError::InvalidArgs(msg),
+        FlowEditError::Execution(msg) => CliError::execution(msg),
+    }
+}
 
+/// 输出与本地路径一致的 `FlowFile` JSON
+fn print_flow(flow: Flow) {
+    let flow_file = FlowFile {
+        _version: 1,
+        flow,
+        _meta: None,
+    };
+    let output = CliOutput::success(&flow_file);
+    super::output::output_json(&output);
+}
+
+/// 解析配置 JSON 字符串为 `serde_json::Value`
+fn parse_config(config: &Option<String>) -> Result<Option<serde_json::Value>, CliError> {
+    match config {
+        Some(raw) => serde_json::from_str::<serde_json::Value>(raw)
+            .map(Some)
+            .map_err(|e| CliError::InvalidArgs(format!("failed to parse node config: {}", e))),
+        None => Ok(None),
+    }
+}
+
+/// 将 CLI 子命令映射为 GUI copilot 工具名与参数
+fn build_remote_call(
+    command: &FlowEditCommands,
+) -> Result<(String, String, serde_json::Value), CliError> {
     match command {
         FlowEditCommands::NodeAdd {
             flow,
             r#type,
             name,
             config,
-        } => execute_node_add(flows_dir, &flow, &r#type, &name, config.as_deref()).await,
-        FlowEditCommands::NodeRemove { flow, node } => {
-            execute_node_remove(flows_dir, &flow, &node).await
+        } => {
+            let mut args = serde_json::json!({ "type": r#type, "name": name });
+            if let Some(cfg) = parse_config(config)? {
+                args["config"] = cfg;
+            }
+            Ok((flow.clone(), "add_node".to_string(), args))
         }
-        FlowEditCommands::NodeUpdate { flow, node, config } => {
-            execute_node_update(flows_dir, &flow, &node, config.as_deref()).await
+        FlowEditCommands::NodeRemove { flow, node } => Ok((
+            flow.clone(),
+            "delete_nodes".to_string(),
+            serde_json::json!({ "node_uuids": [node] }),
+        )),
+        FlowEditCommands::NodeUpdate {
+            flow,
+            node,
+            config,
+        } => {
+            let mut args = serde_json::json!({ "node_uuid": node });
+            if let Some(cfg) = parse_config(config)? {
+                args["config"] = cfg;
+            }
+            Ok((flow.clone(), "update_node_config".to_string(), args))
         }
         FlowEditCommands::ConnectionAdd {
             flow,
@@ -35,403 +82,117 @@ pub async fn execute(_format: &str, command: FlowEditCommands) -> Result<(), Cli
             target,
             source_port,
             target_port,
-        } => {
-            execute_connection_add(
-                flows_dir,
-                &flow,
-                &source,
-                &target,
-                &source_port,
-                &target_port,
-            )
-            .await
+        } => Ok((
+            flow.clone(),
+            "connect_nodes".to_string(),
+            serde_json::json!({
+                "source_node_uuid": source,
+                "target_node_uuid": target,
+                "source_port_id": source_port,
+                "target_port_id": target_port,
+            }),
+        )),
+        FlowEditCommands::ConnectionRemove { flow, connection } => Ok((
+            flow.clone(),
+            "disconnect_nodes".to_string(),
+            serde_json::json!({ "connection_id": connection }),
+        )),
+        FlowEditCommands::VariableSet { flow, key, value } => {
+            let parsed: serde_json::Value = serde_json::from_str(value)
+                .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
+            Ok((
+                flow.clone(),
+                "set_flow_variable".to_string(),
+                serde_json::json!({ "key": key, "value": parsed }),
+            ))
         }
+        FlowEditCommands::VariableRemove { flow, key } => Ok((
+            flow.clone(),
+            "remove_flow_variable".to_string(),
+            serde_json::json!({ "key": key }),
+        )),
+    }
+}
+
+/// 调用共享的本地文件编辑实现
+fn run_local(flows_dir: &Path, command: &FlowEditCommands) -> Result<Flow, FlowEditError> {
+    match command {
+        FlowEditCommands::NodeAdd {
+            flow,
+            r#type,
+            name,
+            config,
+        } => flow_engine::flow_edit::node_add(
+            flows_dir,
+            flow,
+            r#type,
+            name,
+            config.as_deref(),
+        ),
+        FlowEditCommands::NodeRemove { flow, node } => {
+            flow_engine::flow_edit::node_remove(flows_dir, flow, node)
+        }
+        FlowEditCommands::NodeUpdate {
+            flow,
+            node,
+            config,
+        } => flow_engine::flow_edit::node_update(flows_dir, flow, node, config.as_deref()),
+        FlowEditCommands::ConnectionAdd {
+            flow,
+            source,
+            target,
+            source_port,
+            target_port,
+        } => flow_engine::flow_edit::connection_add(
+            flows_dir,
+            flow,
+            source,
+            target,
+            source_port,
+            target_port,
+        ),
         FlowEditCommands::ConnectionRemove { flow, connection } => {
-            execute_connection_remove(flows_dir, &flow, &connection).await
+            flow_engine::flow_edit::connection_remove(flows_dir, flow, connection)
         }
         FlowEditCommands::VariableSet { flow, key, value } => {
-            execute_variable_set(flows_dir, &flow, &key, &value).await
+            flow_engine::flow_edit::variable_set(flows_dir, flow, key, value)
         }
         FlowEditCommands::VariableRemove { flow, key } => {
-            execute_variable_remove(flows_dir, &flow, &key).await
+            flow_engine::flow_edit::variable_remove(flows_dir, flow, key)
         }
     }
 }
 
-/// Parse string as node type
-fn parse_node_type(type_str: &str) -> Result<String, CliError> {
-    let is_known = matches!(
-        type_str,
-        node_types::ENTRY
-            | node_types::HTTP
-            | node_types::CONDITIONAL
-            | node_types::END
-            | node_types::WS_CONNECT
-            | node_types::WS_SEND_COLLECT
-            | node_types::WS_CLOSE
-            | node_types::ASSERTION
-            | node_types::SCRIPT
-            | node_types::TCP_CONNECT
-            | node_types::TCP_SEND
-            | node_types::TCP_RECEIVE
-            | node_types::TCP_CLOSE
-            | node_types::UDP_BIND
-            | node_types::UDP_SEND_TO
-            | node_types::UDP_RECV_FROM
-            | node_types::UDP_CLOSE
-            | node_types::SSE_CONNECT
-            | node_types::SSE_LISTEN
-            | node_types::SSE_DISCONNECT
-            | node_types::GRAPHQL_CONNECT
-            | node_types::GRAPHQL_QUERY
-            | node_types::GRAPHQL_SUBSCRIBE
-            | node_types::GRAPHQL_INTROSPECT
-            | node_types::GRAPHQL_DISCONNECT
-            | "proxy"
-            | "variable:extractor"
-    ) || type_str.contains(':');
+/// Execute flow edit subcommand
+pub async fn execute(_format: &str, command: FlowEditCommands) -> Result<(), CliError> {
+    let config = AppConfig::load().map_err(CliError::Config)?;
+    let flows_dir = &config.flows_dir;
 
-    if is_known {
-        Ok(type_str.to_string())
-    } else {
-        Err(CliError::InvalidArgs(format!(
-            "invalid node type '{}'",
-            type_str
-        )))
-    }
-}
-
-/// Create `NodeData` from node type and optional config JSON
-fn create_node_data(node_type: &str, config_json: Option<&str>) -> Result<NodeData, CliError> {
-    // If config JSON provided, parse as NodeData (with type tag)
-    if let Some(json_str) = config_json {
-        // Try parsing with type tag
-        let data: NodeData = serde_json::from_str(json_str)
-            .map_err(|e| CliError::InvalidArgs(format!("failed to parse node config: {}", e)))?;
-        return Ok(data);
-    }
-
-    // Use default when no config
-    Ok(default_node_data(node_type))
-}
-
-/// Return default `NodeData` for given node type string
-fn default_node_data(node_type: &str) -> NodeData {
-    match node_type {
-        node_types::ENTRY => NodeData::entry(),
-        node_types::HTTP => NodeData::http(""),
-        node_types::CONDITIONAL => NodeData::conditional_simple(
-            "",
-            flow_engine::node_config::ConditionOperator::Equal,
-            serde_json::Value::Null,
-        ),
-        node_types::END => NodeData::End(Default::default()),
-        node_types::WS_CONNECT => NodeData::ws_connect(""),
-        node_types::WS_SEND_COLLECT => NodeData::ws_send_collect("", ""),
-        node_types::WS_CLOSE => NodeData::ws_close(""),
-        node_types::ASSERTION => NodeData::assertion(),
-        node_types::SCRIPT => NodeData::script(""),
-        node_types::TCP_CONNECT => NodeData::TcpConnect(Default::default()),
-        node_types::TCP_SEND => NodeData::TcpSend(Default::default()),
-        node_types::TCP_RECEIVE => NodeData::TcpReceive(Default::default()),
-        node_types::TCP_CLOSE => NodeData::TcpClose(Default::default()),
-        node_types::UDP_BIND => NodeData::UdpBind(Default::default()),
-        node_types::UDP_SEND_TO => NodeData::UdpSendTo(Default::default()),
-        node_types::UDP_RECV_FROM => NodeData::UdpRecvFrom(Default::default()),
-        node_types::UDP_CLOSE => NodeData::UdpClose(Default::default()),
-        node_types::SSE_CONNECT => NodeData::SseConnect(Default::default()),
-        node_types::SSE_LISTEN => NodeData::SseListen(Default::default()),
-        node_types::SSE_DISCONNECT => NodeData::SseDisconnect(Default::default()),
-        node_types::GRAPHQL_CONNECT => NodeData::GraphqlConnect(Default::default()),
-        node_types::GRAPHQL_QUERY => NodeData::GraphqlQuery(Default::default()),
-        node_types::GRAPHQL_SUBSCRIBE => NodeData::GraphqlSubscribe(Default::default()),
-        node_types::GRAPHQL_INTROSPECT => NodeData::GraphqlIntrospect(Default::default()),
-        node_types::GRAPHQL_DISCONNECT => NodeData::GraphqlDisconnect(Default::default()),
-        "proxy" => NodeData::Proxy(Default::default()),
-        "variable:extractor" => NodeData::VariableExtractor(Default::default()),
-        _ if node_type.contains(':') => NodeData::Plugin(serde_json::json!({ "type": node_type })),
-        _ => NodeData::entry(),
-    }
-}
-
-/// Calculate auto position for new node (max x + 250)
-fn auto_position(nodes: &[Node]) -> NodePosition {
-    let max_x = nodes.iter().map(|n| n.position.x).fold(0.0_f64, f64::max);
-    NodePosition {
-        x: max_x + 250.0,
-        y: 0.0,
-    }
-}
-
-// ── Node operations ─────────────────────────────────────────────────────
-
-/// Add node
-async fn execute_node_add(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    type_str: &str,
-    name: &str,
-    config_json: Option<&str>,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    let node_type = parse_node_type(type_str)?;
-    let data = create_node_data(&node_type, config_json)?;
-
-    let node = Node {
-        uuid: uuid::Uuid::new_v4().to_string(),
-        node_type,
-        name: name.to_string(),
-        position: auto_position(&flow.nodes),
-        data,
-        ports: None,
-        has_breakpoint: None,
-        on_error: None,
-    };
-
-    flow.nodes.push(node);
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-/// Remove node (also removes associated connections)
-async fn execute_node_remove(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    node_uuid: &str,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    // Check if node exists
-    let node_idx = flow
-        .nodes
-        .iter()
-        .position(|n| n.uuid == node_uuid)
-        .ok_or_else(|| CliError::InvalidArgs(format!("node not found: {}", node_uuid)))?;
-
-    // Remove node
-    flow.nodes.remove(node_idx);
-
-    // Remove all connections referencing this node
-    flow.connections
-        .retain(|c| c.source_node_uuid != node_uuid && c.target_node_uuid != node_uuid);
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-/// Update node config
-async fn execute_node_update(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    node_uuid: &str,
-    config_json: Option<&str>,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    let node = flow
-        .nodes
-        .iter_mut()
-        .find(|n| n.uuid == node_uuid)
-        .ok_or_else(|| CliError::InvalidArgs(format!("node not found: {}", node_uuid)))?;
-
-    if let Some(json_str) = config_json {
-        // Parse as NodeData (with type tag)
-        let new_data: NodeData = serde_json::from_str(json_str)
-            .map_err(|e| CliError::InvalidArgs(format!("failed to parse node config: {}", e)))?;
-        node.data = new_data;
-    }
-    // No modification when config is None
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-// ── Connection operations ──────────────────────────────────────────────
-
-/// Add connection
-async fn execute_connection_add(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    source_uuid: &str,
-    target_uuid: &str,
-    source_port: &str,
-    target_port: &str,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    // Validate source node exists
-    if !flow.nodes.iter().any(|n| n.uuid == source_uuid) {
-        return Err(CliError::InvalidArgs(format!(
-            "source node not found: {}",
-            source_uuid
-        )));
-    }
-
-    // Validate target node exists
-    if !flow.nodes.iter().any(|n| n.uuid == target_uuid) {
-        return Err(CliError::InvalidArgs(format!(
-            "target node not found: {}",
-            target_uuid
-        )));
-    }
-
-    let connection = Connection {
-        id: uuid::Uuid::new_v4().to_string(),
-        source_node_uuid: source_uuid.to_string(),
-        target_node_uuid: target_uuid.to_string(),
-        source_port_id: source_port.to_string(),
-        target_port_id: target_port.to_string(),
-    };
-
-    flow.connections.push(connection);
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-/// Remove connection
-async fn execute_connection_remove(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    connection_id: &str,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    let before = flow.connections.len();
-    flow.connections.retain(|c| c.id != connection_id);
-
-    if flow.connections.len() == before {
-        return Err(CliError::InvalidArgs(format!(
-            "connection not found: {}",
-            connection_id
-        )));
-    }
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-// ── Variable operations ───────────────────────────────────────────────
-
-/// Set variable
-async fn execute_variable_set(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    key: &str,
-    value: &str,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    // Try parsing as JSON value, fallback to string
-    let json_value: serde_json::Value =
-        serde_json::from_str(value).unwrap_or(serde_json::Value::String(value.to_string()));
-
-    // Ensure initial_variables exists
-    if flow.initial_variables.is_none() {
-        flow.initial_variables = Some(HashMap::new());
-    }
-
-    if let Some(ref mut vars) = flow.initial_variables {
-        vars.insert(key.to_string(), json_value);
-    }
-
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
-    Ok(())
-}
-
-/// Remove variable
-async fn execute_variable_remove(
-    flows_dir: &std::path::Path,
-    flow_uuid: &str,
-    key: &str,
-) -> Result<(), CliError> {
-    let mut flow =
-        flow_engine::storage::load_flow_file(flow_uuid, flows_dir).map_err(CliError::execution)?;
-
-    match flow.initial_variables {
-        Some(ref mut vars) => {
-            if vars.remove(key).is_none() {
-                return Err(CliError::InvalidArgs(format!(
-                    "variable not found: {}",
-                    key
-                )));
-            }
-            // Set to None after clearing all variables
-            if vars.is_empty() {
-                flow.initial_variables = None;
-            }
+    // GUI 运行中：编辑路由给 GUI 前端执行并保存（单写者，画布即时反映）
+    if let Some(gui) = flow_engine::gui_bridge::find_running_gui().await {
+        let (flow_uuid, tool, arguments) = build_remote_call(&command)?;
+        let request = ToolCallRequest {
+            flow_uuid: Some(flow_uuid.clone()),
+            flows_dir: Some(flows_dir.to_string_lossy().to_string()),
+            tool: tool.clone(),
+            arguments,
+        };
+        let outcome = send_tool_call(&gui, &request)
+            .await
+            .map_err(CliError::execution)?;
+        if !outcome.ok {
+            return Err(CliError::execution(outcome.error.unwrap_or_else(|| {
+                format!("GUI failed to execute tool '{}'", tool)
+            })));
         }
-        None => {
-            return Err(CliError::InvalidArgs(format!(
-                "variable not found: {}",
-                key
-            )));
-        }
+        let flow = flow_engine::storage::load_flow_file(&flow_uuid, flows_dir)
+            .map_err(CliError::execution)?;
+        print_flow(flow);
+        return Ok(());
     }
 
-    flow_engine::storage::save_flow_file(&flow, flows_dir).map_err(CliError::execution)?;
-    let flow_file = flow_engine::storage::FlowFile {
-        _version: 1,
-        flow,
-        _meta: None,
-    };
-    let output = CliOutput::success(&flow_file);
-    super::output::output_json(&output);
+    // GUI 未运行：本地文件编辑
+    let flow = run_local(flows_dir, &command).map_err(to_cli_error)?;
+    print_flow(flow);
     Ok(())
 }

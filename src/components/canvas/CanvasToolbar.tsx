@@ -23,6 +23,7 @@ import {
 } from '@/stores';
 import { notifyError } from '@/lib/notify';
 import { useConsoleStore } from '@/stores/console';
+import { useExternalRunStore } from '@/stores/externalRun';
 import { useSettingsStore } from '@/stores/settings';
 import { useWsStreamStore } from '@/stores/wsStream';
 import { useStressTestStore, selectIsStressTestRunning } from '@/stores/stressTest';
@@ -180,6 +181,8 @@ export function CanvasToolbar() {
     setLocalExecuting(true);
     setConfigPanelOpen(false);
 
+    // 发起内部执行：关闭当前流程已结束的外部运行横幅/高亮，避免覆盖本次结果
+    useExternalRunStore.getState().dismissForFlow(flow.uuid);
     // 清空上次增量执行状态，打开底部面板并切换到运行标签
     useExecutionStore.getState().clearExecutionState();
     useUIStore.setState({ isBottomPanelExpanded: true, bottomPanelTab: 'running' });

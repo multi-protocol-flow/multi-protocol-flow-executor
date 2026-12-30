@@ -157,7 +157,7 @@ pub struct GraphqlClient {
 impl GraphqlClient {
     /// 确保 `CryptoProvider` 已安装（rustls 0.23+ 必需）
     fn ensure_crypto_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
 
     /// 创建新的 GraphQL 客户端（不自动跟随 301/302 重定向，避免 POST→GET 丢失 body）

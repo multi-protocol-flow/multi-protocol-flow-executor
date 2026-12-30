@@ -5,7 +5,7 @@
 //! - HTTP 节点：input_data = 请求配置（url, method, headers, body, body_type）
 //! - 变量相关数据通过 variable_changes 记录
 
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;

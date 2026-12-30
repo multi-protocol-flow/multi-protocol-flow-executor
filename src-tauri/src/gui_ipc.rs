@@ -2,28 +2,24 @@
 //!
 //! 在 Tauri 应用启动时绑定 127.0.0.1:0 随机空闲端口，
 //! 并将 `{ pid, port, auth_token, version }` 写入运行时元数据文件。
-//! 接收来自 CLI (`mpe open` / `mpe ai`) 的远程调用，激活前台窗口并广播对应操作事件。
+//! 接收来自 CLI (`mpe open` / `mpe ai`) 与外部工具（`mpe run` / MCP 工具调用）的
+//! 远程调用，激活前台窗口并广播对应操作事件；`/tool-call` 为请求/响应式工具执行桥。
 
+use flow_engine::gui_bridge::{
+    get_gui_instance_path, GuiInstanceInfo, ToolCallOutcome, ToolCallRequest,
+};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Duration;
 use tauri::{Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
-/// GUI 实例运行时元数据
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct GuiInstanceInfo {
-    /// 运行进程 PID
-    pub pid: u32,
-    /// 监听的 Loopback 端口号
-    pub port: u16,
-    /// 随机生成的认证 Token
-    pub auth_token: String,
-    /// 应用版本号
-    pub version: String,
-}
+/// 等待前端执行外部工具调用的超时时间
+const TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 打开工作区请求体
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,22 +37,55 @@ pub struct TriggerAiPayload {
     pub prompt: String,
 }
 
-/// 获取 GUI 运行时实例元数据文件存储路径
-pub fn get_gui_instance_path() -> PathBuf {
-    if let Ok(dir) = std::env::var("MPE_HOME") {
-        return PathBuf::from(dir).join("gui-instance.json");
+/// 外部工具调用挂起表：request_id → 前端回传结果所用的 oneshot 发送端
+#[derive(Default)]
+pub struct ExternalToolCallRegistry {
+    pending: Mutex<HashMap<String, oneshot::Sender<ToolCallOutcome>>>,
+}
+
+impl ExternalToolCallRegistry {
+    /// 注册一个挂起请求
+    pub fn register(&self, request_id: String, tx: oneshot::Sender<ToolCallOutcome>) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(request_id, tx);
     }
-    if cfg!(target_os = "windows") {
-        if let Ok(app_data) = std::env::var("APPDATA") {
-            return PathBuf::from(app_data)
-                .join("mpe")
-                .join("gui-instance.json");
+
+    /// 移除并完成一个挂起请求；不存在返回 false
+    pub fn resolve(&self, request_id: &str, outcome: ToolCallOutcome) -> bool {
+        let tx = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(request_id);
+        match tx {
+            Some(tx) => tx.send(outcome).is_ok(),
+            None => false,
         }
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".mpe").join("gui-instance.json");
+
+    /// 移除超时/取消的挂起请求
+    pub fn remove(&self, request_id: &str) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(request_id);
     }
-    PathBuf::from(".mpe").join("gui-instance.json")
+}
+
+/// 前端回传外部工具调用结果
+#[tauri::command]
+pub fn external_tool_call_result(
+    state: tauri::State<'_, ExternalToolCallRegistry>,
+    request_id: String,
+    outcome: ToolCallOutcome,
+) -> Result<(), String> {
+    if state.resolve(&request_id, outcome) {
+        Ok(())
+    } else {
+        Err("Unknown or expired tool-call request id".to_string())
+    }
 }
 
 /// 清理当前实例写入的元数据文件
@@ -79,6 +108,19 @@ pub fn start_gui_ipc_server(app: tauri::AppHandle) {
             log::error!("[GUI IPC] Server loop failed: {e}");
         }
     });
+}
+
+fn json_response(status_line: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+fn bad_request() -> Vec<u8> {
+    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"error\":\"bad\"}"
+        .to_vec()
 }
 
 async fn run_server_loop(app: tauri::AppHandle) -> Result<(), String> {
@@ -123,7 +165,7 @@ async fn run_server_loop(app: tauri::AppHandle) -> Result<(), String> {
         instance_path.display()
     );
 
-    let auth_token = Arc::new(auth_token);
+    let auth_token = std::sync::Arc::new(auth_token);
 
     loop {
         let (mut socket, _) = match listener.accept().await {
@@ -135,7 +177,7 @@ async fn run_server_loop(app: tauri::AppHandle) -> Result<(), String> {
         };
 
         let app_handle = app.clone();
-        let expected_token = Arc::clone(&auth_token);
+        let expected_token = std::sync::Arc::clone(&auth_token);
 
         tokio::spawn(async move {
             let mut buf = vec![0u8; 8192];
@@ -219,44 +261,61 @@ async fn run_server_loop(app: tauri::AppHandle) -> Result<(), String> {
                         "status": "ok",
                         "pid": std::process::id(),
                     });
-                    let body_str = payload.to_string();
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body_str.len(),
-                        body_str
-                    );
-                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket
+                        .write_all(json_response("200 OK", &payload.to_string()).as_bytes())
+                        .await;
                 }
                 ("POST", "/open") => {
                     if let Ok(req) = serde_json::from_slice::<OpenWorkspacePayload>(&body) {
                         let _ = app_handle.emit("mpe://open-workspace", req);
                         activate_window(&app_handle);
-
-                        let resp = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}";
-                        let _ = socket.write_all(resp).await;
+                        let _ = socket
+                            .write_all(json_response("200 OK", r#"{"status":"ok"}"#).as_bytes())
+                            .await;
                     } else {
-                        let resp = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"error\":\"bad\"}";
-                        let _ = socket.write_all(resp).await;
+                        let _ = socket.write_all(&bad_request()).await;
                     }
                 }
                 ("POST", "/ai") => {
                     if let Ok(req) = serde_json::from_slice::<TriggerAiPayload>(&body) {
                         let _ = app_handle.emit("mpe://trigger-ai", req);
                         activate_window(&app_handle);
-
-                        let resp = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}";
-                        let _ = socket.write_all(resp).await;
+                        let _ = socket
+                            .write_all(json_response("200 OK", r#"{"status":"ok"}"#).as_bytes())
+                            .await;
                     } else {
-                        let resp = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"error\":\"bad\"}";
-                        let _ = socket.write_all(resp).await;
+                        let _ = socket.write_all(&bad_request()).await;
                     }
                 }
                 ("POST", "/telemetry") => {
                     if let Ok(event_json) = serde_json::from_slice::<serde_json::Value>(&body) {
                         let _ = app_handle.emit("mpe://mcp-telemetry", event_json);
+                        let _ = socket
+                            .write_all(json_response("200 OK", r#"{"status":"ok"}"#).as_bytes())
+                            .await;
+                    } else {
+                        let _ = socket.write_all(&bad_request()).await;
                     }
-                    let resp = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}";
-                    let _ = socket.write_all(resp).await;
+                }
+                ("POST", "/external-run-events") => {
+                    if let Ok(event_json) = serde_json::from_slice::<serde_json::Value>(&body) {
+                        let _ = app_handle.emit("mpe://external-run-event", event_json);
+                        let _ = socket
+                            .write_all(json_response("200 OK", r#"{"status":"ok"}"#).as_bytes())
+                            .await;
+                    } else {
+                        let _ = socket.write_all(&bad_request()).await;
+                    }
+                }
+                ("POST", "/tool-call") => {
+                    let response = match serde_json::from_slice::<ToolCallRequest>(&body) {
+                        Ok(req) => handle_tool_call(&app_handle, req).await,
+                        Err(_) => json_response(
+                            "400 Bad Request",
+                            r#"{"error":"invalid tool-call request"}"#,
+                        ),
+                    };
+                    let _ = socket.write_all(response.as_bytes()).await;
                 }
                 _ => {
                     let resp = b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
@@ -265,6 +324,53 @@ async fn run_server_loop(app: tauri::AppHandle) -> Result<(), String> {
             }
         });
     }
+}
+
+/// 处理 `/tool-call`：广播事件给前端，等待 `external_tool_call_result` 回传结果，
+/// 返回待写回的 HTTP 响应文本。
+async fn handle_tool_call(app_handle: &tauri::AppHandle, req: ToolCallRequest) -> String {
+    let request_id = Uuid::new_v4().to_string();
+    let (tx, rx) = oneshot::channel::<ToolCallOutcome>();
+    {
+        let registry = app_handle.state::<ExternalToolCallRegistry>();
+        registry.register(request_id.clone(), tx);
+    }
+    let _ = app_handle.emit(
+        "mpe://external-tool-call",
+        serde_json::json!({
+            "requestId": request_id,
+            "flowUuid": req.flow_uuid,
+            "flowsDir": req.flows_dir,
+            "tool": req.tool,
+            "arguments": req.arguments,
+        }),
+    );
+    let tool_name = req.tool.clone();
+    activate_window(app_handle);
+
+    let outcome = match tokio::time::timeout(TOOL_CALL_TIMEOUT, rx).await {
+        Ok(Ok(outcome)) => outcome,
+        _ => {
+            let registry = app_handle.state::<ExternalToolCallRegistry>();
+            registry.remove(&request_id);
+            ToolCallOutcome {
+                ok: false,
+                result: None,
+                error: Some(
+                    "Timed out waiting for the MPE GUI to execute the tool call".to_string(),
+                ),
+            }
+        }
+    };
+    log::info!(
+        "[GUI IPC] tool-call executed: tool='{}' ok={}",
+        tool_name,
+        outcome.ok
+    );
+    let body = serde_json::to_string(&outcome).unwrap_or_else(|_| {
+        r#"{"ok":false,"result":null,"error":"Failed to serialize tool-call outcome"}"#.to_string()
+    });
+    json_response("200 OK", &body)
 }
 
 fn activate_window(app_handle: &tauri::AppHandle) {

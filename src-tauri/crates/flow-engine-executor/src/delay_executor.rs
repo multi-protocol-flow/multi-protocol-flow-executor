@@ -72,8 +72,8 @@ impl NodeExecutor for DelayNodeExecutor {
         }
 
         let jitter = if cfg.jitter_ms > 0 {
-            use rand::Rng;
-            rand::thread_rng().gen_range(0..=cfg.jitter_ms)
+            use rand::RngExt;
+            rand::rng().random_range(0..=cfg.jitter_ms)
         } else {
             0
         };

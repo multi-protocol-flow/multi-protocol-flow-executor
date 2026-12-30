@@ -548,7 +548,7 @@ pub async fn save_response_media(
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err("only http(s) URLs are supported".to_string());
             }
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(120))
                 .build()

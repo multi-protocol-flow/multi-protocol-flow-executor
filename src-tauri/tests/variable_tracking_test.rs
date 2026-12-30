@@ -12,7 +12,7 @@ use flow_engine::executor::FlowExecutor;
 use flow_engine::flow::Flow;
 use flow_engine::node::{Node, NodePosition};
 use flow_engine::node_config::NodeData;
-use rustls::crypto::ring::default_provider;
+use rustls::crypto::aws_lc_rs::default_provider;
 use serde_json::json;
 use std::sync::Once;
 use uuid::Uuid;
