@@ -12,6 +12,9 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      - dependency-name: "@xyflow/react"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 4
   - package-ecosystem: cargo
     directory: /src-tauri
@@ -25,6 +28,9 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      - dependency-name: "rquickjs"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 4
   - package-ecosystem: github-actions
     directory: /
