@@ -48,6 +48,7 @@ vi.mock('@/components/execution', () => ({
   ExecutionPanel: () => <div data-testid="execution-panel">ExecutionPanel</div>,
   ExecutionHistory: () => <div data-testid="execution-history">History</div>,
   ConsolePanel: () => <div data-testid="console-panel">Console</div>,
+  ExternalRunBar: () => <div data-testid="external-run-bar">ExternalRunBar</div>,
 }));
 
 vi.mock('@/components/execution/FlowCompareDialog', () => ({
