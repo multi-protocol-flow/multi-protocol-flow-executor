@@ -8,6 +8,7 @@ use flow_engine_core::node::Node;
 use flow_engine_core::node_config::{ExecMode, LocalExecConfig};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// 审批请求（推送给宿主 UI，或由宿主据此判定信任）
@@ -152,7 +153,12 @@ pub fn command_hash(
         }
         hasher.update(field.as_bytes());
     }
-    format!("sha256:{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    format!("sha256:{hex}")
 }
 
 /// `args` 内部的分隔符（避免 `["a","b"]` 与 `["a\u{1f}b"]` 碰撞）
