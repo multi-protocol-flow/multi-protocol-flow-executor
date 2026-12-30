@@ -32,6 +32,7 @@ futures-sink = { version = "0.3" }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
+hashbrown = { version = "0.17" }
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "server-auto"] }
 icu_properties = { version = "2" }
@@ -79,6 +80,7 @@ fastrand = { version = "2" }
 flate2 = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
+hashbrown = { version = "0.17" }
 icu_properties = { version = "2" }
 log = { version = "0.4", default-features = false, features = ["kv", "std"] }
 memchr = { version = "2" }
